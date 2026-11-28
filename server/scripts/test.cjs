@@ -1,0 +1,6 @@
+const { buildSync } = require('esbuild')
+const path = require('node:path')
+const entry = path.resolve(__dirname, '../test/progression.ts')
+const outfile = path.resolve(__dirname, '../dist/progression-test.cjs')
+buildSync({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'cjs', external: ['@dcl/crypto', '@dcl/crypto/*', '@electric-sql/pglite', 'ws', 'pg'] })
+require(outfile)

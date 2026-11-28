@@ -1,0 +1,31 @@
+# Dependencies and build outputs
+node_modules/
+/bin/
+/server/dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+
+# Local credentials and player data
+.mcp.json
+.env
+.env.*
+!.env.example
+.npmrc
+/server/.practice-progress/
+
+# Creator Hub and coding assistant state
+/.editor/
+/.agents/
+/.claude/
+/.cursor/
+/cursor.config
+/cursorignore
+/dclcontext/
+/thumbnails/
+
+# Separately sourced assets kept in the original Creator Hub project
+/assets/asset-packs/
+/assets/Backfire/Audio/arena-drums-phase-*.ogg
+/assets/Backfire/Audio/card-spin.ogg

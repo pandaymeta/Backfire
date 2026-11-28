@@ -1,0 +1,72 @@
+Credit lines for CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
+If you share or re-host one of these mesh files under CC BY, keep its line with it
+(the same line covers that model's .fbx, .usdz, .usda and .obj). Under the Polyfork
+licence no credit is needed. LICENSE.txt has both.
+
+air-compressor.glb  Towed Air Compressor by Polyfork (https://polyfork.dev/asset/towed-air-compressor-11f9ea), CC BY 4.0
+arrow-board.glb  Arrow Board by Polyfork (https://polyfork.dev/asset/arrow-board-2eea6b), CC BY 4.0
+articulated-dump-truck.glb  Articulated Dump Truck by Polyfork (https://polyfork.dev/asset/articulated-dump-truck-ee50f3), CC BY 4.0
+backhoe-loader.glb  Backhoe Loader by Polyfork (https://polyfork.dev/asset/backhoe-loader-66dccb), CC BY 4.0
+broken-road-tile.glb  Broken-Out Road Tile by Polyfork (https://polyfork.dev/asset/broken-out-road-tile-c9e990), CC BY 4.0
+builders-skip.glb  Builder's Skip by Polyfork (https://polyfork.dev/asset/builder-s-skip-191d35), CC BY 4.0
+cement-mixer.glb  Cement Mixer on a Stand by Polyfork (https://polyfork.dev/asset/cement-mixer-on-a-8fb979), CC BY 4.0
+cherry-picker.glb  Cherry Picker by Polyfork (https://polyfork.dev/asset/cherry-picker-38c4af), CC BY 4.0
+compactor-plate.glb  Compactor Plate by Polyfork (https://polyfork.dev/asset/compactor-plate-e76b28), CC BY 4.0
+concrete-mixer-truck.glb  Concrete Mixer Truck by Polyfork (https://polyfork.dev/asset/concrete-mixer-truck-4a8d94), CC BY 4.0
+concrete-pump.glb  Concrete Pump by Polyfork (https://polyfork.dev/asset/concrete-pump-c073ef), CC BY 4.0
+concrete-slab-tile.glb  Fresh Concrete Slab Tile by Polyfork (https://polyfork.dev/asset/fresh-concrete-slab-tile-66b6a8), CC BY 4.0
+crane-banksman.glb  Crane Banksman by Polyfork (https://polyfork.dev/asset/crane-banksman-3994e0), CC BY 4.0
+crash-barrier-run.glb  Crash Barrier Run by Polyfork (https://polyfork.dev/asset/crash-barrier-run-b47d1d), CC BY 4.0
+crawler-bulldozer.glb  Crawler Bulldozer by Polyfork (https://polyfork.dev/asset/crawler-bulldozer-b851fb), CC BY 4.0
+dumpy-bag.glb  Builder's Dumpy Bag by Polyfork (https://polyfork.dev/asset/builder-s-dumpy-bag-89fd1b), CC BY 4.0
+flatbed-lorry.glb  Flatbed Delivery Lorry by Polyfork (https://polyfork.dev/asset/flatbed-delivery-lorry-571458), CC BY 4.0
+formwork-wall-run.glb  Formwork Wall Panel Run by Polyfork (https://polyfork.dev/asset/formwork-wall-panel-run-52e9f5), CC BY 4.0
+groundworker.glb  Groundworker by Polyfork (https://polyfork.dev/asset/groundworker-083f5c), CC BY 4.0
+hardcore-tile.glb  Compacted Hardcore Tile by Polyfork (https://polyfork.dev/asset/compacted-hardcore-tile-a7a8ee), CC BY 4.0
+hoarding-run.glb  Site Hoarding Run by Polyfork (https://polyfork.dev/asset/site-hoarding-run-0273b4), CC BY 4.0
+lighting-tower.glb  Site Lighting Tower by Polyfork (https://polyfork.dev/asset/site-lighting-tower-674c45), CC BY 4.0
+loading-gantry.glb  Loading Gantry by Polyfork (https://polyfork.dev/asset/loading-gantry-34460f), CC BY 4.0
+material-pallet.glb  Material Pallet by Polyfork (https://polyfork.dev/asset/material-pallet-6af263), CC BY 4.0
+mesh-fence-run.glb  Mesh Site Fence Run by Polyfork (https://polyfork.dev/asset/mesh-site-fence-run-a798a0), CC BY 4.0
+metal-deck-plate.glb  Metal Deck Floor Plate by Polyfork (https://polyfork.dev/asset/metal-deck-floor-plate-6cdd1c), CC BY 4.0
+mini-excavator.glb  Mini Excavator by Polyfork (https://polyfork.dev/asset/mini-excavator-cbe1ae), CC BY 4.0
+mobile-crane.glb  Mobile Crane by Polyfork (https://polyfork.dev/asset/mobile-crane-671d3f), CC BY 4.0
+mud-rut-tile.glb  Mud and Rut Tile by Polyfork (https://polyfork.dev/asset/mud-and-rut-tile-858785), CC BY 4.0
+portable-toilet.glb  Portable Toilet by Polyfork (https://polyfork.dev/asset/portable-toilet-a3f1a2), CC BY 4.0
+precast-concrete-stack.glb  Precast Concrete Stack by Polyfork (https://polyfork.dev/asset/precast-concrete-stack-8945ac), CC BY 4.0
+rc-core-section.glb  Concrete Core Section by Polyfork (https://polyfork.dev/asset/concrete-core-section-39af7c), CC BY 4.0
+rebar-assembly.glb  Rebar Assembly by Polyfork (https://polyfork.dev/asset/rebar-assembly-889031), CC BY 4.0
+road-roller.glb  Tandem Road Roller by Polyfork (https://polyfork.dev/asset/tandem-road-roller-f7d8f3), CC BY 4.0
+safety-sign-board.glb  Site Safety Sign Board by Polyfork (https://polyfork.dev/asset/site-safety-sign-board-5408d5), CC BY 4.0
+scaffold-bay.glb  Scaffold Bay by Polyfork (https://polyfork.dev/asset/scaffold-bay-4e051b), CC BY 4.0
+scaffold-material-stack.glb  Scaffold Material Stack by Polyfork (https://polyfork.dev/asset/scaffold-material-stack-836dd2), CC BY 4.0
+scissor-lift.glb  Scissor Lift Platform by Polyfork (https://polyfork.dev/asset/scissor-lift-platform-3eae3f), CC BY 4.0
+site-cabin.glb  Site Cabin by Polyfork (https://polyfork.dev/asset/site-cabin-e9ee10), CC BY 4.0
+site-dumper.glb  Rigid Site Dumper by Polyfork (https://polyfork.dev/asset/rigid-site-dumper-224eb0), CC BY 4.0
+site-generator.glb  Site Generator by Polyfork (https://polyfork.dev/asset/site-generator-298792), CC BY 4.0
+site-manager.glb  Site Manager by Polyfork (https://polyfork.dev/asset/site-manager-d60b95), CC BY 4.0
+skid-steer-loader.glb  Skid-Steer Loader by Polyfork (https://polyfork.dev/asset/skid-steer-loader-268f4d), CC BY 4.0
+smoking-shelter.glb  Smoking Shelter by Polyfork (https://polyfork.dev/asset/smoking-shelter-7e149f), CC BY 4.0
+spoil-heap.glb  Spoil Heap by Polyfork (https://polyfork.dev/asset/spoil-heap-9aaa11), CC BY 4.0
+steel-erector.glb  Steel Erector by Polyfork (https://polyfork.dev/asset/steel-erector-124bef), CC BY 4.0
+steel-frame-bay.glb  Steel Frame Bay by Polyfork (https://polyfork.dev/asset/steel-frame-bay-91d3b6), CC BY 4.0
+surveyor.glb  Surveyor by Polyfork (https://polyfork.dev/asset/surveyor-82e5c7), CC BY 4.0
+telehandler.glb  Telehandler by Polyfork (https://polyfork.dev/asset/telehandler-88c668), CC BY 4.0
+temporary-traffic-light.glb  Temporary Traffic Light by Polyfork (https://polyfork.dev/asset/temporary-traffic-light-04c866), CC BY 4.0
+tool-chest.glb  Site Tool Vault by Polyfork (https://polyfork.dev/asset/site-tool-vault-200e38), CC BY 4.0
+tower-crane-mast.glb  Tower Crane Mast by Polyfork (https://polyfork.dev/asset/tower-crane-mast-1784a3), CC BY 4.0
+tower-crane.glb  Tower Crane Top by Polyfork (https://polyfork.dev/asset/tower-crane-top-d8d9c9), CC BY 4.0
+tracked-excavator.glb  Tracked Excavator by Polyfork (https://polyfork.dev/asset/tracked-excavator-8ebd3c), CC BY 4.0
+traffic-cone.glb  Site Traffic Cone by Polyfork (https://polyfork.dev/asset/site-traffic-cone-d3ce94), CC BY 4.0
+trench-bay.glb  Open Trench Bay by Polyfork (https://polyfork.dev/asset/open-trench-bay-45eddb), CC BY 4.0
+trench-plate.glb  Trench Plate by Polyfork (https://polyfork.dev/asset/trench-plate-30c3a3), CC BY 4.0
+trencher.glb  Chain Trencher by Polyfork (https://polyfork.dev/asset/chain-trencher-215857), CC BY 4.0
+walkway-tunnel.glb  Pedestrian Walkway Tunnel by Polyfork (https://polyfork.dev/asset/pedestrian-walkway-tunnel-0b194e), CC BY 4.0
+water-bowser.glb  Water Bowser by Polyfork (https://polyfork.dev/asset/water-bowser-f6768c), CC BY 4.0
+wheel-wash.glb  Wheel Wash by Polyfork (https://polyfork.dev/asset/wheel-wash-d1ca0f), CC BY 4.0
+wheeled-loader.glb  Wheeled Loader by Polyfork (https://polyfork.dev/asset/wheeled-loader-29dc45), CC BY 4.0
+
+Full Construction Site.glb  Construction Site kit by Polyfork (https://polyfork.dev/kit/construction-site-9e40b0). Uses the credited kit parts above. Decentraland copy consolidates duplicate material entries.
+
+The project's GLB copies use baked base-color textures in place of the original vertex colors for Decentraland.

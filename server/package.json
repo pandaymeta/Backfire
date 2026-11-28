@@ -1,0 +1,30 @@
+{
+  "name": "backfire-ranked",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --external:pg --external:ws --external:@dcl/crypto --outfile=dist/main.cjs",
+    "start": "node dist/main.cjs",
+    "build:preview-save": "esbuild src/previewSave.ts --bundle --platform=node --format=cjs --external:@electric-sql/pglite --outfile=dist/preview-save.cjs",
+    "start:preview-save": "npm run build:preview-save && node dist/preview-save.cjs",
+    "elevenlabs:check": "node --env-file=.env.local scripts/check-elevenlabs.cjs",
+    "test": "node scripts/test.cjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dcl/crypto": "3.9.0",
+    "pg": "8.23.1",
+    "ws": "8.23.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.17",
+    "@elevenlabs/elevenlabs-js": "^2.79.0",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/ws": "^8.5.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

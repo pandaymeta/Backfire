@@ -1,0 +1,31 @@
+{
+  "name": "dcl-project",
+  "version": "1.0.0",
+  "description": "SDK7 Template scene",
+  "scripts": {
+    "start": "sdk-commands start",
+    "deploy": "sdk-commands deploy",
+    "build": "sdk-commands build",
+    "server-logs": "sdk-commands scene-insights tail"
+  },
+  "devDependencies": {
+    "@dcl/ecs": "7.34.1-45870774320.commit-456d0c1",
+    "@dcl/js-runtime": "7.34.1-45870774320.commit-456d0c1",
+    "@dcl/sdk": "7.34.1-45870774320.commit-456d0c1"
+  },
+  "engines": {
+    "node": ">=16.0.0",
+    "npm": ">=6.0.0"
+  },
+  "prettier": {
+    "semi": false,
+    "singleQuote": true,
+    "printWidth": 120,
+    "trailingComma": "none"
+  },
+  "overrides": {
+    "@dcl/asset-packs@2.17.2": {
+      "@dcl/ecs": "$@dcl/ecs"
+    }
+  }
+}
