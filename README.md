@@ -25,7 +25,7 @@ npm --prefix server test
 
 ## Game jam revision
 
-The `game-over-2026` tag identifies the source snapshot for BACKFIRE in `backfire.dcl.eth`. The Decentraland deployment verified against this snapshot is `bafkreigvym23264dyrqzigvr5fb2txs5yynxcqgz6rwrxcqwwkv7lfcb5y`. [GAME OVER 2026 Terms & Conditions, section 6.3](https://confirmed-copper-f3a.notion.site/Game-Over-2026-Terms-Conditions-41b5f96e0b7080fca4c4cf05d29b8ac3#41b5f96e0b70801b83fefc481a97bf07)
+The `game-over-2026-submission` tag identifies the verified source snapshot for BACKFIRE in `backfire.dcl.eth`. The Decentraland deployment for this snapshot is `bafkreiaxanzwstkircitzhuuudurzslbvkw3ukplegi35coid7zksr2tj4`. [GAME OVER 2026 Terms & Conditions, section 6.3](https://confirmed-copper-f3a.notion.site/Game-Over-2026-Terms-Conditions-41b5f96e0b7080fca4c4cf05d29b8ac3#41b5f96e0b70801b83fefc481a97bf07)
 
 ## Licensing
 

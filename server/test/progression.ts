@@ -147,10 +147,10 @@ function checkRules() {
   assert(projectilePoint(launch, close, 0.5).y > Math.max(launch.y, close.y))
   const whiteTip = groundAimPoint(arenaPoint(0, 0.1, 0), arenaPoint(0, 10, 0), point(0, -0.05, 1), 6)
   assert.deepEqual(whiteTip, ground(arenaPoint(0, 0, 6)))
-  assert.equal(wardenHeartCount, 6)
-  assert.equal(wardenMaxHp, 120)
-  assert.deepEqual([130, 120, 110.01, 110, 100, 90, 80.01, 80, 70, 50, 40.01, 40, 25, 1, 0].map(hp => wardenHeartHalves(hp)),
-    [12, 12, 12, 11, 10, 9, 9, 8, 7, 5, 5, 4, 3, 1, 0])
+  assert.equal(wardenHeartCount, 5)
+  assert.equal(wardenMaxHp, 100)
+  assert.deepEqual([110, 100, 90.01, 90, 80.01, 80, 70, 60, 50, 40.01, 40, 25, 1, 0].map(hp => wardenHeartHalves(hp)),
+    [10, 10, 10, 9, 9, 8, 7, 6, 5, 5, 4, 3, 1, 0])
   assert.deepEqual([0, 1, 4].map(level => playerStats('flame', level).bars[0]), [5, 6, 7])
   // Both Flameburst triangles retain their proportions when the aim or muzzle shifts.
   for (const ultimate of [false, true]) {
@@ -387,8 +387,8 @@ function checkBattle() {
   advance(100.85 - coinRespawnSeconds)
   assert.equal(b.coin, secondCoin)
   assert(run.damagePlayer('rocket'))
-  assert.equal(b.hp, 120)
-  run.damageBoss(39, stand.chest)
+  assert.equal(b.hp, 100)
+  run.damageBoss(19, stand.chest)
   assert.deepEqual([b.phase, b.hp], ['FIGHT_1', 81])
   const firstArmorBreakCue = cues.length
   run.damageBoss(1, stand.chest)
@@ -446,7 +446,7 @@ function checkBattle() {
   assert.equal(b.result, undefined)
   assert.equal(b.coin, undefined)
   assert.equal(b.collectedCoins, 0)
-  assert.equal(b.hp, 120)
+  assert.equal(b.hp, 100)
   assert.equal(b.hearts, 3)
   assert.equal(b.stage, 1)
 
@@ -1223,12 +1223,12 @@ function checkBattle() {
   assert.equal(b.playerRecoveryRemaining, 0)
 
   for (const [mode, maxHp, stars, cooldownScale] of [
-    ['hard', 240, 2, 0.8], ['extreme', 360, 3, 0.65], ['normal', 120, 1, 1]
+    ['hard', 200, 2, 0.8], ['extreme', 300, 3, 0.65], ['normal', 100, 1, 1]
   ] as const) {
     b.rematch(mode)
     assert.equal(b.bossMode, mode)
     assert.equal(b.hp, maxHp)
-    assert.equal(wardenHeartHalves(b.hp, b.maxHp), 12)
+    assert.equal(wardenHeartHalves(b.hp, b.maxHp), 10)
     for (const weapon of kinds) {
       run.clearAttacks()
       run.beginFight(1)
@@ -1257,12 +1257,12 @@ function checkBattle() {
     assert.equal(b.hearts, 2)
     run.damageBoss(maxHp, stand.chest)
     assert.equal(b.phase, 'REFORGE')
-    assert.equal(b.hp, maxHp * 2 / 3)
+    assert.equal(b.hp, maxHp * 0.8)
     assert.equal(wardenHeartHalves(b.hp, b.maxHp), 8)
     run.beginFight(2)
     run.damageBoss(maxHp, stand.chest)
     assert.equal(b.phase, 'REFORGE_3')
-    assert.equal(b.hp, maxHp / 3)
+    assert.equal(b.hp, maxHp * 0.4)
     assert.equal(wardenHeartHalves(b.hp, b.maxHp), 4)
     run.beginFight(3)
     b.hearts = 1
@@ -1682,7 +1682,7 @@ async function checkDatabase() {
     returningRun.handle({ type: 'continueIntro', bossMode: 'hard' })
     const returningBattle = (returningRun as unknown as { battle: Battle }).battle
     assert.equal(returningBattle.phase, 'SELECT_1')
-    assert.equal(returningBattle.maxHp, 240)
+    assert.equal(returningBattle.maxHp, 200)
 
     await db.query(`
       INSERT INTO backfire_players (wallet, name, stars, best_stars, best_ms, levels)
@@ -1716,7 +1716,7 @@ async function checkDatabase() {
     session.handle({ type: 'equip', slot: -1 })
     session.handle({ type: 'position', at: arenaPoint(0, 200, 0) })
     session.tick(.05)
-    assert(frames.some(item => item.type === 'snapshot' && item.frame.hearts === 3 && item.frame.hp === 120 &&
+    assert(frames.some(item => item.type === 'snapshot' && item.frame.hearts === 3 && item.frame.hp === 100 &&
       item.frame.bossMode === 'normal'))
     // Ranked inputs must also be rejected at the server while the freeze is active.
     const frozenRun = session as unknown as {
@@ -1765,12 +1765,12 @@ async function checkDatabase() {
     modeSession.tick(.05)
     const modeRun = modeSession as unknown as { battle: { phase: string; finalOverlay: boolean }; snapshot(): Snapshot }
     modeSession.handle({ type: 'rematch', bossMode: 'extreme' })
-    assert.equal(modeRun.snapshot().hp, 120)
+    assert.equal(modeRun.snapshot().hp, 100)
     modeRun.battle.phase = 'RESULT'
     modeRun.battle.finalOverlay = true
     modeSession.handle({ type: 'rematch', bossMode: 'invalid' } as unknown as ClientMessage)
     assert.equal(modeRun.snapshot().phase, 'RESULT')
-    for (const [bossMode, hp] of [['hard', 240], ['extreme', 360], ['normal', 120]] as const) {
+    for (const [bossMode, hp] of [['hard', 200], ['extreme', 300], ['normal', 100]] as const) {
       modeRun.battle.phase = 'RESULT'
       modeRun.battle.finalOverlay = true
       modeSession.handle({ type: 'rematch', bossMode })

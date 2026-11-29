@@ -163,11 +163,11 @@ export function raySphere(origin: Point, direction: Point, center: Point, radius
 }
 
 export const playerHeartCount = 3
-export const wardenHeartCount = 6
+export const wardenHeartCount = 5
 const wardenHpPerHeart = 20
 export const wardenMaxHp = wardenHeartCount * wardenHpPerHeart
 const wardenHalfCount = wardenHeartCount * 2
-export const bossHpByMode = { normal: wardenMaxHp, hard: 240, extreme: 360 } as const
+export const bossHpByMode = { normal: wardenMaxHp, hard: wardenMaxHp * 2, extreme: wardenMaxHp * 3 } as const
 export type BossMode = keyof typeof bossHpByMode
 export const bossModes = Object.keys(bossHpByMode) as BossMode[]
 
@@ -175,8 +175,11 @@ export function isBossMode(value: unknown): value is BossMode {
   return bossModes.some(mode => mode === value)
 }
 
+// Each phase consumes one, two, and two hearts respectively.
+const wardenHeartsAfterPhase = { 1: 4, 2: 2, 3: 0 } as const
+
 export function wardenPhaseFloor(stage: Stage, maxHp: number) {
-  return maxHp * (3 - stage) / 3
+  return maxHp * wardenHeartsAfterPhase[stage] / wardenHeartCount
 }
 
 export function wardenHeartHalves(hp: number, maxHp = wardenMaxHp) {
