@@ -14,4 +14,4 @@ Pick your weapon. The Iron Boss takes the other two. Face it alone across three 
 - **F** to dash
 - **Mouse** to aim, **left-click** to fire
 - Hold **1** to zoom in or **2** to zoom out
-- **Mobile (Yet Optimized)** — Move with the on-screen joystick, tap the boss to fire, and tap **F** on the right to dash.
+- **Mobile (Yet Optimized)** — Move with the on-screen joystick and tap **F** to dash. The reticle automatically locks onto the Iron Boss and switches to an exposed red weak point when the shot is clear. Tap **E** when the reticle is green to fire or use a charged ultimate.
