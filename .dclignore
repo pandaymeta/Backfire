@@ -25,6 +25,8 @@ assets/Backfire/Cards/ice.png
 assets/Backfire/Cards/rocket.png
 assets/Backfire/Cards/tesla.png
 assets/Backfire/Hud/weapon-stat-icons.png
+# Build inputs for the combined mobile boss rig
+assets/Models/ArmoryBoss/Encounter/*-socket-mobile.glb
 # Editor and agent files, never part of the deployed scene
 cursor.config
 cursorignore

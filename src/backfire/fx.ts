@@ -21,7 +21,7 @@ const groundWarningArt = {
   disk: 'warning-disk', ring: 'ring', cone: 'warning-cone', line: 'rectangle'
 } as const satisfies Record<Shape['kind'], string>
 type GroundWarningArt = (typeof groundWarningArt)[Shape['kind']]
-type Art = GroundWarningArt | (typeof heartArt)[number] | 'reticle' | 'glow' | 'coin' | 'missile-smoke' | 'missile-fire' | 'missile-blast'
+type Art = GroundWarningArt | (typeof heartArt)[number] | 'glow' | 'coin' | 'missile-smoke' | 'missile-fire' | 'missile-blast'
 type Sprite = {
   entity: Entity; art?: Art; tint: string; billboard: boolean; visible: boolean
 }

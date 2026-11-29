@@ -2,10 +2,12 @@ import {
   engine, Entity, InputAction, InputModifier, inputSystem, MainCamera, PointerLock, PrimaryPointerInfo, Transform, VirtualCamera
 } from '@dcl/sdk/ecs'
 import { Quaternion, Vector2, Vector3 } from '@dcl/sdk/math'
+import { isMobile } from '@dcl/sdk/platform'
 import { sceneBounds } from '../../src/sceneBounds'
 
 const focusHeight = 1.2
 const framingLift = 6.25
+const mobileFramingLift = 9
 const origin = Vector3.Zero()
 const keyOrbitRate = 100
 const mouseOrbitSensitivity = 0.22
@@ -20,6 +22,7 @@ const heightSmoothingSeconds = 0.20
 const followLeadSeconds = 0.078
 const settleDistance = 0.018
 const defaultZoom = 0.70
+const mobileDefaultZoom = 0.53
 const closestZoom = 0.23
 const zoomSpeed = 0.65
 const zoomSmoothingSeconds = 0.12
@@ -44,8 +47,9 @@ export class ArenaPlayerCamera {
   private playerVelocity = Vector3.Zero()
   private orbitYaw = 0
   private pendingTurn = 0
-  private distanceScale = defaultZoom
-  private zoomTarget = defaultZoom
+  private distanceScale?: number
+  private zoomTarget?: number
+  private appliedFramingLift?: number
   private pointerTravel = 0
   private pointerCaptured = false
   private pointerSample?: Vector2
@@ -93,31 +97,35 @@ export class ArenaPlayerCamera {
     const offsetX = this.sideOffset * cos - this.backOffset * sin
     const offsetZ = -this.sideOffset * sin - this.backOffset * cos
     const offsetY = this.height - focusHeight
-    const zoomIn = Number(canControl && inputSystem.isPressed(InputAction.IA_ACTION_3))
-    const zoomOut = Number(canControl && inputSystem.isPressed(InputAction.IA_ACTION_4))
-    this.zoomTarget = Math.max(closestZoom, Math.min(1, this.zoomTarget + (zoomOut - zoomIn) * zoomSpeed * elapsed))
+    const mobile = isMobile()
+    const lift = mobile ? mobileFramingLift : framingLift
+    let zoom = this.zoomTarget ?? (mobile ? mobileDefaultZoom : defaultZoom)
+    if (canControl) {
+      const zoomIn = Number(inputSystem.isPressed(InputAction.IA_ACTION_3))
+      const zoomOut = Number(inputSystem.isPressed(InputAction.IA_ACTION_4))
+      zoom = Math.max(closestZoom, Math.min(1, zoom + (zoomOut - zoomIn) * zoomSpeed * elapsed))
+      this.zoomTarget = zoom
+    }
 
     const center = Transform.get(follow).position
     const allowedScale = Math.max(0, Math.min(1,
       orbitBoundaryScale(center.x, offsetX, sceneBounds.minX, sceneBounds.maxX),
       orbitBoundaryScale(center.z, offsetZ, sceneBounds.minZ, sceneBounds.maxZ)
     ))
-    const requestedScale = approach(this.distanceScale, this.zoomTarget, elapsed, zoomSmoothingSeconds, 0.001)
+    const requestedScale = approach(this.distanceScale ?? zoom, zoom, elapsed, zoomSmoothingSeconds, 0.001)
     const scale = Math.min(allowedScale, requestedScale)
-    if (firstUpdate || scale !== this.distanceScale || !Transform.has(this.entity)) {
+    if (firstUpdate || scale !== this.distanceScale || lift !== this.appliedFramingLift || !Transform.has(this.entity)) {
       const camera = Transform.getMutableOrNull(this.entity)
       const position = Vector3.create(this.sideOffset * scale, focusHeight + offsetY * scale, -this.backOffset * scale)
+      const rotation = Quaternion.fromLookAt(Vector3.create(this.sideOffset, offsetY - lift, -this.backOffset), origin)
       if (firstUpdate || !camera) {
-        Transform.createOrReplace(this.entity, {
-          position,
-          parent: orbit,
-          rotation: Quaternion.fromLookAt(
-            Vector3.create(this.sideOffset, this.height - focusHeight - framingLift, -this.backOffset), origin
-          ),
-          scale: camera?.scale
-        })
-      } else camera.position = position
+        Transform.createOrReplace(this.entity, { position, parent: orbit, rotation, scale: camera?.scale })
+      } else {
+        camera.position = position
+        if (lift !== this.appliedFramingLift) camera.rotation = rotation
+      }
       this.distanceScale = scale
+      this.appliedFramingLift = lift
     }
   }
 

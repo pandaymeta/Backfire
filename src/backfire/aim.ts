@@ -2,7 +2,7 @@ import {
   ColliderLayer, engine, Entity, InputAction, inputSystem, PointerEventType, PrimaryPointerInfo,
   Raycast, RaycastQueryType, RaycastResult, Transform, UiCanvasInformation
 } from '@dcl/sdk/ecs'
-import { Quaternion, Vector3 } from '@dcl/sdk/math'
+import { Quaternion, Vector2, Vector3 } from '@dcl/sdk/math'
 import { isMobile } from '@dcl/sdk/platform'
 import { distanceXZ, point, Point, raySphere } from './rules'
 import type { WardenMotion, WeakPointPart } from './wardenMotion'
@@ -12,8 +12,7 @@ const arenaPerimeterName = 'Arena Perimeter Collider'
 export const reticleTints = {
   ready: [0.48, 1, 0.28],
   cooldown: [1, 0.54, 0.16],
-  unavailable: [1, 1, 1],
-  mobileUnavailable: [0.61, 0.65, 0.69]
+  unavailable: [1, 1, 1]
 } as const
 const rejectedShotSeconds = 1.15
 const aimGracePixels = 8
@@ -21,12 +20,13 @@ const shotGraceSeconds = 0.12
 const lockSightMaxAge = 0.30
 const lockSightToleranceSquared = 1.25 ** 2
 const lockSurfacePadding = 0.04
-// Use the arena lens for a conservative view check on mobile.
-const arenaLens = Math.tan(27 * Math.PI / 180)
+// The mobile Explorer renders scene cameras at a fixed 60° vertical field of view.
+const mobileCameraLens = Math.tan(30 * Math.PI / 180)
 export type Hover = { at: Point; source: Point; status: 'ready' | 'far' | 'blocked' | 'cooldown' }
 
 type ShotLine = Pick<Hover, 'at' | 'source'> & { camera: Point }
 type AimTarget = Hover & { camera: Point }
+type MobileAimTarget = AimTarget & { screen?: Vector2 }
 type TargetStatus = AimTarget['status']
 type HitVolume = ReturnType<WardenMotion['weakPointHitVolume']>
 
@@ -93,6 +93,20 @@ function firstBossHit(from: Point, toward: Point, volumes: HitVolume[]) {
   const direction = Vector3.normalize(Vector3.subtract(toward, from))
   const distance = Math.min(...volumes.map(volume => raySphere(from, direction, volume.center, volume.radius)))
   return Number.isFinite(distance) ? Vector3.add(from, Vector3.scale(direction, distance)) : undefined
+}
+
+function projectMobileTarget(at: Point, camera: { position: Point; rotation: Quaternion }) {
+  const { x, y, z, w } = camera.rotation
+  const view = Vector3.rotate(Vector3.subtract(at, camera.position), Quaternion.create(-x, -y, -z, w))
+  if (view.z <= 0) return undefined
+  const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
+  const width = canvas?.width || 1600
+  const height = canvas?.height || 720
+  const scale = height / (2 * view.z * mobileCameraLens)
+  const screenX = width / 2 + view.x * scale
+  const screenY = height / 2 - view.y * scale
+  if (screenX < 0 || screenX > width || screenY < 0 || screenY > height) return undefined
+  return { x: screenX, y: screenY }
 }
 
 export class Aim {
@@ -189,7 +203,7 @@ export class Aim {
       weakSight.clear()
       this.trackedPart = weakPoint
     }
-    let weak: AimTarget | undefined
+    let weak: MobileAimTarget | undefined
     if (weakPoint && weakPoint !== 'torso') {
       const zone = warden.weakPointHitVolume(weakPoint)
       const at = firstBossHit(eye, zone.center, volumes)
@@ -206,6 +220,9 @@ export class Aim {
 
     const target = weak?.status === 'ready' || weak?.status === 'cooldown' ? weak : body
     this.hover = target
+    const tint = target.status === 'ready' ? reticleTints.ready : target.status === 'cooldown' ?
+      reticleTints.cooldown : reticleTints.unavailable
+    this.reticle = target.screen && { ...target.screen, tint }
     const pressed = inputSystem.isTriggered(InputAction.IA_PRIMARY, PointerEventType.PET_DOWN)
     const shot = pressed && target.status === 'ready' ? target : undefined
     this.updateRejected(time, target.status, pressed && !shot)
@@ -213,17 +230,11 @@ export class Aim {
   }
 
   private lockTarget(at: Point, camera: { position: Point; rotation: Quaternion }, source: Point, range: number,
-    ready: boolean, time: number, sight: ShotSight): AimTarget {
-    const line = { at, camera: { ...camera.position }, source }
+    ready: boolean, time: number, sight: ShotSight): MobileAimTarget {
+    const screen = projectMobileTarget(at, camera)
+    const line = { at, camera: { ...camera.position }, source, screen }
     if (distanceXZ(source, at) > range) return { ...line, status: 'far' }
-    const { x, y, z, w } = camera.rotation
-    const view = Vector3.rotate(Vector3.subtract(at, camera.position), Quaternion.create(-x, -y, -z, w))
-    const canvas = UiCanvasInformation.getOrNull(engine.RootEntity)
-    const aspect = canvas?.width && canvas.height ? canvas.width / canvas.height : 16 / 9
-    const halfHeight = view.z * arenaLens
-    if (view.z <= 0 || Math.abs(view.y) > halfHeight || Math.abs(view.x) > halfHeight * aspect) {
-      return { ...line, status: 'blocked' }
-    }
+    if (!screen) return { ...line, status: 'blocked' }
     sight.check(line, time)
     const status = !sight.clearForLock(line, time) ? 'blocked' : ready ? 'ready' : 'cooldown'
     return { ...line, status }

@@ -1,5 +1,5 @@
 import {
-  AssetLoad, assetLoadLoadingStateSystem, engine, EngineInfo, Entity, GltfContainer, GltfContainerLoadingState, LoadingState
+  AssetLoad, assetLoadLoadingStateSystem, engine, Entity, GltfContainer, GltfContainerLoadingState, LoadingState
 } from '@dcl/sdk/ecs'
 import { isMobile } from '@dcl/sdk/platform'
 import { mobileModel } from '../mobileModels'
@@ -20,8 +20,12 @@ const mobileBatchSeconds = 10
 const imagePaths = [...new Set([
   ...hudImagePaths, ...healthHeartImages, ...groundWarningImages, cryoAtlasPath, cryoWashPath
 ])]
-const mobileStartupImages = [hudImages.logo, hudImages.loadingBar, mobileTitleTexture, hudImages.speedBoost]
-const mobileCombatImages = [hudImages.dustWind, ...healthHeartImages, hudImages.reticle, ...groundWarningImages, cryoAtlasPath, cryoWashPath]
+const mobileStartupImages = [hudImages.logo, hudImages.loadingBar, mobileTitleTexture]
+const mobileCombatImages = [
+  hudImages.dustWind, hudImages.dustGlints, ...Object.values(hudWeaponRenders), hudImages.cardEffects, hudImages.pickerBanner,
+  ...healthHeartImages, ...groundWarningImages,
+  hudImages.speedBoost, cryoAtlasPath, cryoWashPath
+]
 const imageKey = (path: string) => path.replace(/\\/g, '/').toLowerCase()
 const backfire = 'assets/Backfire/'
 const combatAssets = [
@@ -66,8 +70,6 @@ export class StartupAssets {
     return this.mobile ? this.images.filter(path => !this.imageReady(path)).length : this.pendingImages.size
   }
 
-  private get sceneRevealed() { return EngineInfo.getOrNull(engine.RootEntity)?.sceneHidden === false }
-
   get done() { return this.arenaDone && (this.openingImagesRemaining === 0 || this.elapsed >= maxAssetWait) }
 
   get progress() {
@@ -77,7 +79,7 @@ export class StartupAssets {
   }
 
   private requestImages() {
-    const paths = this.mobile && (!this.arenaDone || !this.sceneRevealed) ? this.images : this.pendingImages.values()
+    const paths = this.mobile && !this.arenaDone ? this.images : this.pendingImages.values()
     const assets = Array.from(paths).filter(path => !this.imageReady(path)).slice(0, this.mobile ? mobileBatchSize : undefined)
     if (!assets.length) return
     const entity = engine.addEntity()
@@ -125,10 +127,9 @@ export class StartupAssets {
 
   private start() {
     const assets = new Set(this.mobile ? [
-      ...Object.values(hudWeaponRenders), hudImages.cardEffects, hudImages.pickerBanner,
-      ...wardenArmorAssets(), ...playerWeaponAssets
+      ...wardenArmorAssets(), ...playerWeaponAssets()
     ] : [
-      ...wardenArmorAssets(), ...wardenTextureAssets, ...playerWeaponAssets, ...pickupModelAssets,
+      ...wardenArmorAssets(), ...wardenTextureAssets, ...playerWeaponAssets(), ...pickupModelAssets,
       ...combatAssets, ...arenaAudioAssets, victoryStarTexturePath
     ])
     const runningModels = new Set<string>()
@@ -170,7 +171,7 @@ export class StartupAssets {
       if (request.waiting.size) this.mobileQueue.length = 0
       return
     }
-    if (!this.mobileQueue.length || !this.done || this.pendingImages.size > 0 || !this.sceneRevealed) return
+    if (!this.mobileQueue.length || !this.done || this.pendingImages.size > 0 || this.imageRequest) return
     const assets = this.mobileQueue.splice(0, mobileBatchSize)
     const entity = engine.addEntity()
     const warmup = { entity, waiting: new Set(assets.map(imageKey)), deadline: this.elapsed + mobileBatchSeconds }
@@ -202,6 +203,9 @@ export class StartupAssets {
         this.arenaDone = true
         console.log('[BACKFIRE] Opening arena preload finished in ' + this.elapsed.toFixed(2) +
           's. Placed models pending: ' + this.models.size)
+        if (this.mobile && this.models.size) {
+          console.log('[BACKFIRE] Still loading: ' + [...new Set(this.models.values())].join(', '))
+        }
       }
     }
     if (this.mobile) {

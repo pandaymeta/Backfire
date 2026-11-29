@@ -1,5 +1,6 @@
 import { engine, EnvironmentFog, Skybox, SkyboxTime, Sun } from '@dcl/sdk/ecs'
 import { Color4, Vector3 } from '@dcl/sdk/math'
+import { isMobile } from '@dcl/sdk/platform'
 
 function constantColor(r: number, g: number, b: number) {
   return { keys: [{ time: 0, color: Color4.create(r, g, b, 1) }] }
@@ -7,7 +8,9 @@ function constantColor(r: number, g: number, b: number) {
 
 export function setupDesertSky() {
   const root = engine.RootEntity
-  SkyboxTime.createOrReplace(root, { fixedTime: 16 * 3600 })
+  // Mobile uses the Explorer's daylight for lighting the arena. Set it later to soften the fill.
+  const skyTime = isMobile() ? 17 * 3600 + 38 * 60 : 16 * 3600
+  SkyboxTime.createOrReplace(root, { fixedTime: skyTime })
   Skybox.createOrReplace(root, {
     skyColors: {
       zenith: constantColor(0.48, 0.33, 0.19),

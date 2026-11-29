@@ -10,7 +10,7 @@ BACKFIRE is a single-player Decentraland boss fight by Entenium for GAME OVER 20
 - Aim with the mouse and **left-click** to fire when the reticle is ready.
 - Collect a weapon vial to charge your ultimate, then aim at the boss and fire.
 - Hold **1** to zoom in or **2** to zoom out.
-- **Mobile (Yet Optimized)** — Move with the on-screen joystick and tap **F** to dash. Tap **E** when the reticle is green to fire or use a charged ultimate.
+- **Mobile (Yet Optimized)** — Move with the on-screen joystick and tap **F** to dash. Tap **E** when the reticle is green to fire or use a charged ultimate. Tap **+** for camera controls. Hold **1** to zoom in, **2** to zoom out, **3** to orbit left, or **4** to orbit right.
 
 ## Source and preview
 

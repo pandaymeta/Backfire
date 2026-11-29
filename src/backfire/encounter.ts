@@ -11,12 +11,11 @@ import {
   playerDefeatReactions, playerDefeatSeconds, playerIsDown, playPlayerDefeat, playPlayerKnockdown, playPlayerWeaponRecoil, preparePlayerDefeat,
   readyPlayerWeapon, setWeaponRecoil, type PlayerDefeatPlayback
 } from '../playerWeapons'
-import { Aim, reticleTints } from './aim'
+import { Aim } from './aim'
 import { ArenaAudio, introTransitionCue, introTransitionSeconds, type UiCue } from './audio'
 import { Battle, Flight } from './battle'
 import { defeatDepths, defeatGroundLevel } from './defeatGround'
 import { FX, FieldSprite } from './fx'
-import { hudImages } from './hudAssets'
 import { PickupVisual } from './pickupVisual'
 import { Progression } from './progressClient'
 import { CoinPickup, pickupFlightSeconds, playerStats, PowerUpKind, PowerUpPickup, speedBoostScale, VialPickup } from './progression'
@@ -38,6 +37,11 @@ const movementPoseGrace = 0.12
 const defeatIceHoldSeconds = 36 / 30
 const defeatLandingShakeSeconds = 0.34
 const defeatPlaybackGraceSeconds = 0.85
+const mobileDefeatStartTimeout = 4.5
+// Godot rate-limits emotes for half a second, including the last armed pose.
+const mobileDefeatEmoteSpacing = 0.60
+const mobileDefeatStillSeconds = 0.18
+const mobileDefeatMotionThresholdSquared = 0.014 ** 2
 const defeatHoldLeadSeconds = 0.35
 const defeatRetrySeconds = 0.30
 const maxDefeatPoseWaitSeconds = 2 * playerDefeatSeconds + 2
@@ -84,6 +88,7 @@ type ResultView = {
   defeatStartedAt?: number
   defeatGroundLevel?: number
   defeatImpactAt?: number
+  defeatMotionAt?: number
   defeatPlayback?: { clip: PlayerDefeatPlayback; requestedAt: number; acceptedAt?: number; startConfirmed?: boolean; attempts: number }
   defeatSettled?: boolean
   nextStar: number
@@ -107,7 +112,6 @@ export class Encounter {
   }, path => this.startupAssets.imageReady(path))
   learnOpen = false
   private readonly aim = new Aim(() => !this.learnOpen && (!isMobile() || this.canUseTouchControls))
-  private readonly mobileReticle = isMobile() ? this.fx.sprite() : undefined
   private readonly muzzleFlash = this.fx.sprite()
   private readonly coinVisual = new PickupVisual('coin')
   private readonly vialVisual = new PickupVisual('flame')
@@ -235,7 +239,10 @@ export class Encounter {
     return (this.combat || this.phase === 'READY') && !this.startup && !this.modal &&
       !this.progress.starting && !this.learnOpen && !this.progress.menu
   }
-  get aimingReticle() { return this.aim.reticle }
+  get aimingReticle() {
+    if (isMobile() && (!this.combat || !this.canUseTouchControls || this.playerRecoveryRemaining > 0)) return undefined
+    return this.aim.reticle
+  }
   get aimStatus() { return this.aim.hover?.status }
   get rejectedShotStatus() { return this.aim.rejectedShotStatus }
   get tutorialStep() { return this.remote ? this.remote.tutorialStep : this.battle.tutorialStep }
@@ -374,7 +381,7 @@ export class Encounter {
     }
     const avatar = Transform.getOrNull(engine.PlayerEntity)
     if (!avatar) {
-      if (this.mobileReticle) this.fx.hide(this.mobileReticle)
+      if (isMobile()) this.aim.clear()
       this.audio.update(dt)
       this.applySpeedBoost(false)
       return
@@ -394,7 +401,10 @@ export class Encounter {
       this.startupCameraRequestedAt = this.elapsed
     } else if (this.avatar.y < center.y - 3 || distanceXZ(this.avatar, center) > arenaRecoveryRadius) {
       // Recover before combat if the player falls or clips past the perimeter.
-      if (this.elapsed >= this.nextSpawnRecoveryAt) this.returnToSpawn()
+      if (this.elapsed >= this.nextSpawnRecoveryAt) {
+        if (isMobile() && this.result?.won === false) this.resetResultView()
+        this.returnToSpawn()
+      }
       return
     }
     const dodge = inputSystem.isTriggered(InputAction.IA_SECONDARY, PointerEventType.PET_DOWN)
@@ -460,10 +470,12 @@ export class Encounter {
     this.updateIntro()
     this.updateStory()
     this.updateResultView(dt, avatar.rotation)
+    const mobileDefeat = isMobile() && this.phase === 'RESULT' && this.result?.won === false
+    if (mobileDefeat) this.setInputMode('frozen')
     this.updatePlayerReaction(this.remote?.hearts ?? this.battle.hearts)
     this.updateAudio(dt)
     const freeze = this.playerFreezeRemaining
-    this.setInputMode(this.modal ? 'modal' : this.playerRecoveryRemaining > 0 ? 'frozen' : 'free')
+    if (!mobileDefeat) this.setInputMode(this.modal ? 'modal' : this.playerRecoveryRemaining > 0 ? 'frozen' : 'free')
     const defeatStart = this.resultView?.defeatStartedAt ??
       this.resultView?.defeatPlayback?.acceptedAt
     const defeatFreeze = this.result?.defeatedBy === 'ice' && defeatStart !== undefined
@@ -481,7 +493,6 @@ export class Encounter {
     const loadout = this.loadout
     if (this.selecting && this.flight && loadout) this.warden.prepareArmor(loadout)
     this.warden.showWeakPoint(weakPoint?.part, this.elapsed, remaining)
-    this.drawMobileReticle()
     this.drawMovementDust(dt)
     this.lastPlayer = this.avatar
   }
@@ -686,7 +697,9 @@ export class Encounter {
     const offset = clamp01((drift - 0.45) / 0.55)
     const right = Vector3.normalize(point(focus.z - position.z, 0, position.x - focus.x))
     const chestOffset = chest ? Vector3.dot(Vector3.subtract(chest, focus), right) : 0
-    const lead = (won ? Math.max(3.2, chestOffset + 1.8) : 0.66) * offset * offset * (3 - 2 * offset)
+    const canvas = !won && isMobile() ? UiCanvasInformation.getOrNull(engine.RootEntity) : undefined
+    const mobileDefeatLead = canvas && canvas.width > canvas.height ? 1.13 : 0.66
+    const lead = (won ? Math.max(3.2, chestOffset + 1.8) : mobileDefeatLead) * offset * offset * (3 - 2 * offset)
     const lookAt = Vector3.add(focus, Vector3.scale(right, lead))
     let rotation = Quaternion.fromLookAt(position, lookAt)
     const impactAt = won ? this.bossCollapseAt : view.defeatImpactAt ?? -Infinity
@@ -797,23 +810,6 @@ export class Encounter {
       }
     } else this.aim.clear()
     this.updateFeedback(dt, frame.hp, frame.hearts, frame.flash, frame.flashAt, frame.recoil, frame.flashTint)
-  }
-
-  private drawMobileReticle() {
-    const sprite = this.mobileReticle
-    if (!sprite) return
-    const target = this.aim.hover
-    if (!target || !this.combat || !this.canUseTouchControls || this.playerRecoveryRemaining > 0 ||
-      !this.startupAssets.imageReady(hudImages.reticle)) {
-      this.fx.hide(sprite)
-      return
-    }
-    const tint = target.status === 'ready' ? reticleTints.ready : target.status === 'cooldown' ?
-      reticleTints.cooldown : reticleTints.mobileUnavailable
-    const at = Vector3.lerp(target.at, target.camera, 0.024)
-    const size = Vector3.distance(at, target.camera) * 0.066
-    const rotation = Quaternion.lookRotation(Vector3.subtract(at, target.camera))
-    this.fx.put(sprite, 'reticle', tint, 1, at, size, size, rotation)
   }
 
   private drawCoin(coin?: CoinPickup) {
@@ -1074,11 +1070,17 @@ export class Encounter {
   }
 
   private updateDefeatReaction(view: ResultView, weapon: Weapon) {
+    const mobile = isMobile()
+    if (mobile && Vector3.distanceSquared(this.avatar, this.lastPlayer) >= mobileDefeatMotionThresholdSquared) {
+      view.defeatMotionAt = this.elapsed
+    }
     const down = playerIsDown()
     const reaction = playerDefeatReactions[weapon]
     const facing = Vector3.rotate(Vector3.Forward(), Transform.get(engine.PlayerEntity).rotation)
     const contact = Vector3.add(this.avatar, Vector3.scale(facing, reaction.contact))
     if (!view.defeatPlayback) {
+      if (mobile && (this.elapsed - view.startedAt < mobileDefeatEmoteSpacing ||
+        this.elapsed - (view.defeatMotionAt ?? view.startedAt) < mobileDefeatStillSeconds)) return
       this.defeated = true
       this.knockdownEndsAt = 0
       this.firingPose = undefined
@@ -1097,11 +1099,18 @@ export class Encounter {
     }
     playback.acceptedAt ??= this.elapsed
     if (state === 'queued') {
+      // Mobile acknowledges the request before the avatar starts moving.
+      if (mobile && !playback.clip.loop && view.defeatStartedAt === undefined && down !== true) {
+        if (this.elapsed - playback.acceptedAt >= mobileDefeatStartTimeout) {
+          this.retryDefeatPose(view, weapon, level, down)
+        }
+        return
+      }
       // Some clients do not report full-body playback events. Give accepted clips time to start.
       if (this.elapsed - playback.acceptedAt < defeatPlaybackGraceSeconds) return
     }
     if (playback.clip.loop) {
-      if (down === false) {
+      if (down === false || (mobile && state === 'queued' && down !== true)) {
         view.defeatSettled = false
         if (this.elapsed - playback.acceptedAt >= defeatPlaybackGraceSeconds) {
           this.retryDefeatPose(view, weapon, level, down)
@@ -1117,7 +1126,7 @@ export class Encounter {
     const firstStart = view.defeatStartedAt === undefined
     if (firstStart || (state === 'playing' && !playback.startConfirmed)) {
       playback.startConfirmed = state !== 'queued'
-      view.defeatStartedAt = state === 'queued' ? playback.acceptedAt :
+      view.defeatStartedAt = state === 'queued' ? (mobile ? this.elapsed - reaction.impact : playback.acceptedAt) :
         state === 'finished' ? this.elapsed - playerDefeatSeconds : this.elapsed
       this.knockdownEndsAt = view.defeatStartedAt + playerDefeatSeconds
       if (firstStart && (weapon === 'tesla' || weapon === 'flame')) {
@@ -1126,7 +1135,8 @@ export class Encounter {
       }
     }
     if (view.defeatStartedAt !== undefined && view.defeatImpactAt === undefined &&
-      (state === 'finished' || (down !== false && this.elapsed - view.defeatStartedAt >= reaction.impact))) {
+      (state === 'finished' || ((mobile ? down === true : down !== false) &&
+        this.elapsed - view.defeatStartedAt >= reaction.impact))) {
       view.defeatImpactAt = this.elapsed
       const depth = defeatDepths[view.defeatGroundLevel ?? 0]
       this.fx.playerLanding(point(contact.x, this.avatar.y - depth + 0.035, contact.z), facing, weapon === 'rocket')
@@ -1142,9 +1152,11 @@ export class Encounter {
 
   private retryDefeatPose(view: ResultView, weapon: Weapon, level: number, down: boolean | undefined) {
     const playback = view.defeatPlayback!
-    if (this.elapsed - playback.requestedAt < defeatRetrySeconds) return
-    const hold = playback.clip.loop || down === true || view.defeatImpactAt !== undefined || playback.attempts >= 2
-    if (playback.clip.loop && playback.attempts >= 3) return
+    const mobile = isMobile()
+    if (this.elapsed - playback.requestedAt < (mobile ? mobileDefeatEmoteSpacing : defeatRetrySeconds)) return
+    if (mobile && this.elapsed - (view.defeatMotionAt ?? view.startedAt) < mobileDefeatStillSeconds) return
+    const hold = playback.clip.loop || (!mobile && (down === true || view.defeatImpactAt !== undefined || playback.attempts >= 2))
+    if (!mobile && playback.clip.loop && playback.attempts >= 3) return
     if (!hold) {
       view.defeatStartedAt = undefined
       this.knockdownEndsAt = 0

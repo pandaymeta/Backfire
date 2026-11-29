@@ -9,7 +9,6 @@ export const victoryStarTexturePath = backfire + 'Hud/victory-star-gradient.png'
 export const hudImages = {
   logo: backfire + 'Hud/backfire-logo.png',
   loadingBar: backfire + 'Hud/loading-bar.png',
-  continuePrompt: backfire + 'Hud/loading-continue-prompt.png',
   cardEffects: backfire + 'Cards/card-effects.png',
   pickerBanner: backfire + 'Hud/weapon-picker-gradient.png',
   progression: backfire + 'Hud/progression.png',
@@ -26,7 +25,6 @@ export const hudImages = {
   dustWind: backfire + 'Fx/dust-rain-wind.png',
   dustNear: backfire + 'Fx/dust-rain-near.png',
   dustGlints: backfire + 'Fx/dust-wind-glints.png',
-  reticle: backfire + 'Fx/reticle.png',
   tutorialControls: backfire + 'Hud/tutorial-controls.png'
 } as const
 

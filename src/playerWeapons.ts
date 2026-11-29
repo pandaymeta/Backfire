@@ -5,6 +5,7 @@ import {
   GltfContainer, Name, Transform, VisibilityComponent
 } from '@dcl/sdk/ecs'
 import { Quaternion, Vector3 } from '@dcl/sdk/math'
+import { isMobile } from '@dcl/sdk/platform'
 import { stopEmote, triggerSceneEmote } from '~system/RestrictedActions'
 import { getSceneInformation } from '~system/Runtime'
 import { defeatDepths } from './backfire/defeatGround'
@@ -33,14 +34,21 @@ const weaponEmote = (weapon: PlayerWeapon, pose: WeaponPose) => `assets/animatio
 const knockdownEmote = 'assets/animations/player-knockdown_emote.glb'
 const defeatEmote = (weapon: PlayerWeapon, level: number, hold: boolean) =>
   `assets/animations/player-defeats/${weapon}-${level}-${hold ? 'down' : 'fall'}_emote.glb`
-export const playerWeaponAssets = [
-  ...Object.values(weaponModels),
-  ...(Object.keys(weaponModels) as PlayerWeapon[]).flatMap(weapon => [
-    ...weaponPoses.map(pose => weaponEmote(weapon, pose)),
-    ...defeatDepths.flatMap((_, level) => [defeatEmote(weapon, level, false), defeatEmote(weapon, level, true)])
-  ]),
-  knockdownEmote
-]
+const playerWeapons = Object.keys(weaponModels) as PlayerWeapon[]
+
+export function playerWeaponAssets() {
+  const armedPoses = (weapon: PlayerWeapon) => weaponPoses.map(pose => weaponEmote(weapon, pose))
+  const defeatPoses = (weapon: PlayerWeapon, levels: readonly number[]) =>
+    levels.flatMap(level => [defeatEmote(weapon, level, false), defeatEmote(weapon, level, true)])
+  if (isMobile()) {
+    // The arena uses the shallow and raised-floor variants. Warm all four reactions before optional poses.
+    return [...Object.values(weaponModels), ...playerWeapons.flatMap(weapon => defeatPoses(weapon, [0, 1])),
+      ...playerWeapons.flatMap(armedPoses), knockdownEmote]
+  }
+  return [...Object.values(weaponModels), ...playerWeapons.flatMap(weapon => [
+    ...armedPoses(weapon), ...defeatPoses(weapon, defeatDepths.map((_, level) => level))
+  ]), knockdownEmote]
+}
 
 const carryScale = 0.85
 // Calibrated from the Explorer right-hand anchor with the avatar standing.
@@ -74,6 +82,7 @@ export type PlayerDefeatPlayback = {
 export function preparePlayerDefeat() {
   if (observingDefeat) return
   observingDefeat = true
+  if (isMobile()) playerIsDown()
   void Promise.resolve().then(() => getSceneInformation({})).then(({ content }) => {
     for (const { file, hash } of content) {
       if (file.startsWith('assets/animations/player-defeats/')) defeatHashes.set(file, hash)
@@ -120,17 +129,24 @@ function playWeaponPose(pose: WeaponPose) {
   if (!equippedWeapon || activeDefeat) return
   requestedPose = pose
   const request = ++poseRequest
-  void triggerSceneEmote({
-    src: weaponEmote(equippedWeapon, pose),
-    loop: pose === 'ready' || pose === 'move',
-    mask: AvatarMask.AM_UPPER_BODY
-  }).then(
-    result => {
+  const src = weaponEmote(equippedWeapon, pose)
+  const play = async () => {
+    if (isMobile() && request !== poseRequest) return
+    try {
+      const result = await triggerSceneEmote({
+        src,
+        loop: pose === 'ready' || pose === 'move',
+        mask: AvatarMask.AM_UPPER_BODY
+      })
       if (request === poseRequest && result?.success) armPose = true
-      else if (!equippedWeapon && !activeDefeat && result?.success) void stopEmote({})
-    },
-    error => console.error('Could not play player weapon animation', error)
-  )
+      else if (!isMobile() && !equippedWeapon && !activeDefeat && result?.success) void stopEmote({})
+    } catch (error) {
+      console.error('Could not play player weapon animation', error)
+    }
+  }
+  // Keep mobile weapon requests from arriving after the full-body defeat.
+  if (isMobile()) defeatCommand = defeatCommand.then(play)
+  else void play()
 }
 
 export function playPlayerWeaponRecoil() {
@@ -148,16 +164,23 @@ export function playPlayerKnockdown() {
   const request = ++poseRequest
   requestedPose = undefined
   armPose = false
-  const start = typeof stopEmote === 'function' ? stopEmote({}) : Promise.resolve()
-  void start.then(() => {
-    if (request !== poseRequest) return
-    return triggerSceneEmote({ src: knockdownEmote, loop: false })
-  }).catch(error => console.error('Could not play player knockdown', error))
+  const play = async () => {
+    if (isMobile() && request !== poseRequest) return
+    try {
+      if (typeof stopEmote === 'function') await stopEmote({})
+      if (request === poseRequest) await triggerSceneEmote({ src: knockdownEmote, loop: false })
+    } catch (error) {
+      console.error('Could not play player knockdown', error)
+    }
+  }
+  if (isMobile()) defeatCommand = defeatCommand.then(play)
+  else void play()
 }
 
 export function playPlayerDefeat(weapon: PlayerWeapon, level: number, hold = false): PlayerDefeatPlayback {
   preparePlayerDefeat()
   const playback: PlayerDefeatPlayback = { src: defeatEmote(weapon, level, hold), loop: hold, state: 'loading' }
+  const clearPreviousPose = !hold && (!isMobile() || !activeDefeat)
   activeDefeat = playback
   poseRequest++
   requestedPose = undefined
@@ -167,14 +190,17 @@ export function playPlayerDefeat(weapon: PlayerWeapon, level: number, hold = fal
   defeatCommand = defeatCommand.then(async () => {
     if (activeDefeat !== playback) return
     try {
-      if (!hold && typeof stopEmote === 'function') {
+      if (clearPreviousPose && typeof stopEmote === 'function') {
         await stopEmote({}).catch(error => console.error('Could not clear pose before player defeat', error))
         if (activeDefeat !== playback) return
       }
       const result = await triggerSceneEmote({ src: playback.src, loop: playback.loop })
+      // Godot can dispatch the emote without returning a payload. Confirm its start
+      // through the lifecycle event or the avatar's pose after an accepted request.
+      const accepted = result?.success ?? isMobile()
       if (activeDefeat === playback) {
-        if (playback.state === 'loading') playback.state = result.success ? 'queued' : 'failed'
-      } else if (result.success && !activeDefeat) {
+        if (playback.state === 'loading') playback.state = accepted ? 'queued' : 'failed'
+      } else if (accepted && !activeDefeat) {
         // A rematch can start while the client is still loading the old clip.
         if (equippedWeapon) {
           requestedPose = undefined
@@ -193,6 +219,12 @@ export function clearPlayerDefeat() {
   if (!activeDefeat) return
   activeDefeat = undefined
   poseRequest++
+  if (isMobile()) {
+    defeatCommand = defeatCommand.then(async () => {
+      if (!activeDefeat && typeof stopEmote === 'function') await stopEmote({})
+    }).catch(error => console.error('Could not clear player defeat', error))
+    return
+  }
   if (typeof stopEmote === 'function') void stopEmote({})
 }
 

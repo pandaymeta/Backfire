@@ -2,12 +2,13 @@ import {
   Animator, ColliderLayer, engine, Entity, GltfContainer, GltfContainerLoadingState, GltfNodeModifiers,
   LoadingState, Material, MaterialTransparencyMode, Transform, VisibilityComponent, type PBGltfNodeModifiers
 } from '@dcl/sdk/ecs'
-import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
+import { Color3, Color4 } from '@dcl/sdk/math'
 import { isMobile } from '@dcl/sdk/platform'
-import { redBodyPulse, WardenMotion, wardenStandingY, type HitPulseTint, type WardenFrame, type WeakPointPart } from './wardenMotion'
+import { redBodyPulse, WardenMotion, wardenStandingY, type HitPulseTint, type WeakPointPart } from './wardenMotion'
 import { clamp01, type Side, type Weapon } from './rules'
 
 const model = 'assets/Models/ArmoryBoss/Encounter/WardenCombat.glb'
+const mobileModel = 'assets/Models/ArmoryBoss/Encounter/WardenCombat-mobile.glb'
 const armorModels: Record<Weapon, string> = {
   flame: 'assets/Models/ArmoryBoss/Encounter/WardenArmor-Flameburst.glb',
   ice: 'assets/Models/ArmoryBoss/Encounter/WardenArmor-Cryocannon.glb',
@@ -16,15 +17,8 @@ const armorModels: Record<Weapon, string> = {
 }
 const sides = ['L', 'R'] as const
 
-function mobileArmorModel(weapon: Weapon, side: Side) {
-  const sideSuffix = weapon === 'flame' || weapon === 'tesla' ? '-' + side : ''
-  return armorModels[weapon].replace(/\.glb$/, sideSuffix + '-socket-mobile.glb')
-}
-
 export function wardenArmorAssets() {
-  if (!isMobile()) return Object.values(armorModels)
-  return [...new Set((Object.keys(armorModels) as Weapon[]).flatMap(weapon =>
-    sides.map(side => mobileArmorModel(weapon, side))))]
+  return isMobile() ? [mobileModel] : Object.values(armorModels)
 }
 const idle = 'Idle'
 const introTauntClip = 'Robot_Intro_Taunt'
@@ -100,7 +94,7 @@ function weakPointModifier({ path, weapon, level }: WeakPointMaterial): PBGltfNo
 
 export class Warden extends WardenMotion {
   private readonly mobile = isMobile()
-  private readonly armor: Record<Side, ArmorSlot>
+  private readonly armor?: Record<Side, ArmorSlot>
   private readonly animatedParts: Entity[]
   private hitPulseLevel = 0
   private hitPulseTint: HitPulseTint = 'damage'
@@ -109,9 +103,10 @@ export class Warden extends WardenMotion {
   constructor(readonly root: Entity, private readonly body: Entity) {
     const transform = Transform.get(root)
     super(wardenStandingY, transform.scale.x)
-    if (GltfContainer.getOrNull(body)?.src !== model) {
+    const src = this.mobile ? mobileModel : model
+    if (GltfContainer.getOrNull(body)?.src !== src) {
       GltfContainer.createOrReplace(body, {
-        src: model,
+        src,
         visibleMeshesCollisionMask: ColliderLayer.CL_NONE,
         invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
       })
@@ -122,13 +117,14 @@ export class Warden extends WardenMotion {
       VisibilityComponent.create(entity, { visible: false })
       return { entity }
     }
-    this.armor = { L: newSlot(), R: newSlot() }
+    if (!this.mobile) this.armor = { L: newSlot(), R: newSlot() }
     this.animatedParts = [body]
     this.place()
     this.play(idle, 1, true)
   }
 
   prepareArmor(loadout: { L: Weapon; R: Weapon }) {
+    if (!this.armor) return
     const { left, right } = this.frame()
     if (left || right) return
     // Instantiate the selected pair during the card flight so the receive clips can start together.
@@ -136,8 +132,8 @@ export class Warden extends WardenMotion {
   }
 
   private setArmorSource(side: Side, weapon?: Weapon) {
-    const slot = this.armor[side]
-    if (slot.weapon === weapon) return
+    const slot = this.armor?.[side]
+    if (!slot || slot.weapon === weapon) return
     const { entity } = slot
     VisibilityComponent.getMutable(entity).visible = false
     Animator.deleteFrom(entity)
@@ -146,7 +142,7 @@ export class Warden extends WardenMotion {
     slot.weapon = weapon
     if (weapon) {
       GltfContainer.createOrReplace(entity, {
-        src: this.mobile ? mobileArmorModel(weapon, side) : armorModels[weapon],
+        src: armorModels[weapon],
         visibleMeshesCollisionMask: ColliderLayer.CL_NONE,
         invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
       })
@@ -162,7 +158,7 @@ export class Warden extends WardenMotion {
     this.hitPulseLevel = level
     this.hitPulseTint = tint
     this.updateBodyMaterials()
-    for (const side of sides) this.updateArmorMaterial(this.armor[side])
+    if (this.armor) for (const side of sides) this.updateArmorMaterial(this.armor[side])
     return strength
   }
 
@@ -172,8 +168,14 @@ export class Warden extends WardenMotion {
     let next: WeakPointMaterial | undefined
     if (part && level > 0) {
       if (part === 'leftForearm' || part === 'rightForearm') {
-        const { entity, weapon } = this.armor[part === 'leftForearm' ? 'L' : 'R']
-        if (weapon) next = { entity, weapon, path: '', level }
+        const side = part === 'leftForearm' ? 'L' : 'R'
+        const slot = this.armor?.[side]
+        if (slot?.weapon) next = { entity: slot.entity, weapon: slot.weapon, path: '', level }
+        if (this.mobile) {
+          const { left, right } = this.frame()
+          const weapon = side === 'L' ? left : right
+          if (weapon) next = { entity: this.body, weapon, path: this.armorMeshPath(weapon, side), level }
+        }
       } else next = { entity: this.body, path: rigRoot + weakPointMeshes[part], level }
     }
     const previous = this.weakPointMaterial
@@ -181,7 +183,7 @@ export class Warden extends WardenMotion {
     this.weakPointMaterial = next
     // Keep tracking the pulse so it can resume at its current phase when the impact fades.
     if (this.hitPulseLevel > 0) return
-    for (const side of sides) {
+    if (this.armor) for (const side of sides) {
       const slot = this.armor[side]
       if (slot.entity === previous?.entity || slot.entity === next?.entity) this.updateArmorMaterial(slot)
     }
@@ -227,7 +229,13 @@ export class Warden extends WardenMotion {
     const weakPoint = this.weakPointMaterial
     if (this.hitPulseLevel > 0) {
       const material = this.hitMaterial(bodyPaint)
-      GltfNodeModifiers.createOrReplace(this.body, { modifiers: bodyMeshPaths.map(path => ({ path, material })) })
+      const modifiers = bodyMeshPaths.map(path => ({ path, material }))
+      if (this.mobile) {
+        const { left, right } = this.frame()
+        if (left) modifiers.push({ path: this.armorMeshPath(left, 'L'), material: this.hitMaterial(armorPaint[left]) })
+        if (right) modifiers.push({ path: this.armorMeshPath(right, 'R'), material: this.hitMaterial(armorPaint[right]) })
+      }
+      GltfNodeModifiers.createOrReplace(this.body, { modifiers })
     } else if (weakPoint?.entity === this.body) {
       GltfNodeModifiers.createOrReplace(this.body, { modifiers: [weakPointModifier(weakPoint)] })
     } else {
@@ -252,30 +260,12 @@ export class Warden extends WardenMotion {
     tr.rotation = this.rotation
   }
 
-  override advance(dt: number) {
-    const footfall = super.advance(dt)
-    this.updateArmorSockets()
-    return footfall
-  }
-
-  override sync(frame: WardenFrame, dt: number) {
-    super.sync(frame, dt)
-    this.updateArmorSockets()
-  }
-
-  private updateArmorSockets() {
-    if (!this.mobile) return
-    for (const side of sides) {
-      const slot = this.armor[side]
-      if (!slot.weapon || !VisibilityComponent.get(slot.entity).visible) continue
-      const pose = this.armorSocketTransform(side)
-      const transform = Transform.getMutable(slot.entity)
-      transform.position = pose.position
-      transform.rotation = pose.rotation
-    }
+  private armorMeshPath(weapon: Weapon, side: Side) {
+    return 'Armor_' + weapon + '_' + side
   }
 
   private bodyClip(clip: string) {
+    if (this.mobile) return clip
     // The body shares clips by arm stance. The equipped forearms keep their own loadout clips.
     return clip.replace(/__[a-z]+_L__[a-z]+_R$/, '__Armed' + this.poseVariant())
   }
@@ -283,13 +273,13 @@ export class Warden extends WardenMotion {
   protected setAnimation(clip: string, speed: number, loop: boolean, reset = true) {
     const { left, right } = this.frame()
     this.animatedParts.length = 1
-    for (const side of sides) {
+    if (this.armor) for (const side of sides) {
       const weapon = side === 'L' ? left : right
       this.setArmorSource(side, weapon)
       if (!weapon) continue
       const { entity } = this.armor[side]
       if (!VisibilityComponent.get(entity).visible) VisibilityComponent.getMutable(entity).visible = true
-      if (!this.mobile) this.animatedParts.push(entity)
+      this.animatedParts.push(entity)
     }
     const blend = this.blend
     const weight = this.blendWeight()
@@ -309,7 +299,7 @@ export class Warden extends WardenMotion {
       })
     }
     super.setAnimation(clip, speed, loop, reset)
-    this.updateArmorSockets()
+    if (this.mobile && this.hitPulseLevel > 0) this.updateBodyMaterials()
   }
 
   protected applyBlend() {
