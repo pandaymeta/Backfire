@@ -1,3 +1,4 @@
+import { mobileModel } from '../mobileModels'
 import {
   AudioSource, AvatarAnchorPointType, AvatarAttach, Billboard, BillboardMode, ColliderLayer, engine, Entity, GltfContainer,
   GltfNodeModifiers, Material, MaterialTransparencyMode, MeshRenderer, TextAlignMode, TextShape, Transform, VisibilityComponent
@@ -20,7 +21,7 @@ const groundWarningArt = {
   disk: 'warning-disk', ring: 'ring', cone: 'warning-cone', line: 'rectangle'
 } as const satisfies Record<Shape['kind'], string>
 type GroundWarningArt = (typeof groundWarningArt)[Shape['kind']]
-type Art = GroundWarningArt | (typeof heartArt)[number] | 'glow' | 'coin' | 'missile-smoke' | 'missile-fire' | 'missile-blast'
+type Art = GroundWarningArt | (typeof heartArt)[number] | 'reticle' | 'glow' | 'coin' | 'missile-smoke' | 'missile-fire' | 'missile-blast'
 type Sprite = {
   entity: Entity; art?: Art; tint: string; billboard: boolean; visible: boolean
 }
@@ -293,7 +294,7 @@ export class FX {
     const entity = engine.addEntity()
     Transform.create(entity)
     VisibilityComponent.create(entity, { visible: false })
-    GltfContainer.create(entity, { src: assets + 'Fx/shotgun-missile.glb',
+    GltfContainer.create(entity, { src: mobileModel(assets + 'Fx/shotgun-missile.glb'),
       visibleMeshesCollisionMask: ColliderLayer.CL_NONE, invisibleMeshesCollisionMask: ColliderLayer.CL_NONE })
     GltfNodeModifiers.create(entity, { modifiers: [{ path: '', castShadows: false }] })
     return entity

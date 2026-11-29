@@ -11,11 +11,12 @@ import {
   playerDefeatReactions, playerDefeatSeconds, playerIsDown, playPlayerDefeat, playPlayerKnockdown, playPlayerWeaponRecoil, preparePlayerDefeat,
   readyPlayerWeapon, setWeaponRecoil, type PlayerDefeatPlayback
 } from '../playerWeapons'
-import { Aim } from './aim'
+import { Aim, reticleTints } from './aim'
 import { ArenaAudio, introTransitionCue, introTransitionSeconds, type UiCue } from './audio'
 import { Battle, Flight } from './battle'
 import { defeatDepths, defeatGroundLevel } from './defeatGround'
 import { FX, FieldSprite } from './fx'
+import { hudImages } from './hudAssets'
 import { PickupVisual } from './pickupVisual'
 import { Progression } from './progressClient'
 import { CoinPickup, pickupFlightSeconds, playerStats, PowerUpKind, PowerUpPickup, speedBoostScale, VialPickup } from './progression'
@@ -105,7 +106,8 @@ export class Encounter {
     }
   }, path => this.startupAssets.imageReady(path))
   learnOpen = false
-  private readonly aim = new Aim(() => !this.learnOpen)
+  private readonly aim = new Aim(() => !this.learnOpen && (!isMobile() || this.canUseTouchControls))
+  private readonly mobileReticle = isMobile() ? this.fx.sprite() : undefined
   private readonly muzzleFlash = this.fx.sprite()
   private readonly coinVisual = new PickupVisual('coin')
   private readonly vialVisual = new PickupVisual('flame')
@@ -229,6 +231,10 @@ export class Encounter {
   }
   get collectedCoins() { return this.remote?.collectedCoins ?? this.battle.collectedCoins }
   get combat() { return isFight(this.phase) }
+  get canUseTouchControls() {
+    return (this.combat || this.phase === 'READY') && !this.startup && !this.modal &&
+      !this.progress.starting && !this.learnOpen && !this.progress.menu
+  }
   get aimingReticle() { return this.aim.reticle }
   get aimStatus() { return this.aim.hover?.status }
   get rejectedShotStatus() { return this.aim.rejectedShotStatus }
@@ -368,6 +374,7 @@ export class Encounter {
     }
     const avatar = Transform.getOrNull(engine.PlayerEntity)
     if (!avatar) {
+      if (this.mobileReticle) this.fx.hide(this.mobileReticle)
       this.audio.update(dt)
       this.applySpeedBoost(false)
       return
@@ -474,6 +481,7 @@ export class Encounter {
     const loadout = this.loadout
     if (this.selecting && this.flight && loadout) this.warden.prepareArmor(loadout)
     this.warden.showWeakPoint(weakPoint?.part, this.elapsed, remaining)
+    this.drawMobileReticle()
     this.drawMovementDust(dt)
     this.lastPlayer = this.avatar
   }
@@ -769,8 +777,9 @@ export class Encounter {
     if (this.combat && this.loadout && this.playerRecoveryRemaining === 0) {
       const weapon = this.loadout.player
       const remaining = this.fireCooldown
+      const weakPoint = frame.weakPoint && frame.weakPoint.until > frame.now + this.elapsed - this.frameAt ? frame.weakPoint.part : undefined
       const target = this.aim.update(this.elapsed, warden, this.avatar, this.stats(weapon).range, remaining === 0,
-        this.tutorialStep !== undefined || aimGuideVisible(this.cooldown, remaining))
+        this.tutorialStep !== undefined || aimGuideVisible(this.cooldown, remaining), weakPoint)
       const hover = target ?? this.aim.hover
       if (hover && (hover.status === 'ready' || hover.status === 'cooldown')) {
         if (target || this.elapsed >= this.nextAimSampleAt) {
@@ -788,6 +797,23 @@ export class Encounter {
       }
     } else this.aim.clear()
     this.updateFeedback(dt, frame.hp, frame.hearts, frame.flash, frame.flashAt, frame.recoil, frame.flashTint)
+  }
+
+  private drawMobileReticle() {
+    const sprite = this.mobileReticle
+    if (!sprite) return
+    const target = this.aim.hover
+    if (!target || !this.combat || !this.canUseTouchControls || this.playerRecoveryRemaining > 0 ||
+      !this.startupAssets.imageReady(hudImages.reticle)) {
+      this.fx.hide(sprite)
+      return
+    }
+    const tint = target.status === 'ready' ? reticleTints.ready : target.status === 'cooldown' ?
+      reticleTints.cooldown : reticleTints.mobileUnavailable
+    const at = Vector3.lerp(target.at, target.camera, 0.024)
+    const size = Vector3.distance(at, target.camera) * 0.066
+    const rotation = Quaternion.lookRotation(Vector3.subtract(at, target.camera))
+    this.fx.put(sprite, 'reticle', tint, 1, at, size, size, rotation)
   }
 
   private drawCoin(coin?: CoinPickup) {

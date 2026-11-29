@@ -24,6 +24,9 @@
     "trailingComma": "none"
   },
   "overrides": {
+    "@dcl/mini-comms@1.0.1-20230216163137.commit-a4c75be": {
+      "@dcl/protocol": "1.0.0-4177500465.commit-247c87f"
+    },
     "@dcl/asset-packs@2.17.2": {
       "@dcl/ecs": "$@dcl/ecs"
     }

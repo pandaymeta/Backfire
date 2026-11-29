@@ -2,6 +2,8 @@ import {
   AvatarModifierArea, AvatarModifierType, engine, GltfContainer, GltfNodeModifiers, InputAction, LightSource,
   PlayerIdentityData, TouchScreenControls, Transform, VirtualCamera
 } from '@dcl/sdk/ecs'
+import { getPlatform, isMobile } from '@dcl/sdk/platform'
+import { setupMobileArena, updateMobileControls } from './mobileArena'
 import { ArenaPlayerCamera } from '../assets/Scripts/ArenaPlayerCamera'
 import { setupDesertSky } from './desertSky'
 import { setupArenaCameraOcclusion } from './arenaCameraOcclusion'
@@ -56,6 +58,18 @@ function setupSoloAvatarVisibility() {
 }
 
 export function startClient() {
+  let waited = 0
+  function startWhenPlatformIsKnown(dt: number) {
+    waited += dt
+    if (getPlatform() === null && waited < 1) return
+    engine.removeSystem(startWhenPlatformIsKnown)
+    startArena()
+  }
+  if (getPlatform() === null) engine.addSystem(startWhenPlatformIsKnown, 0, 'BACKFIRE platform setup')
+  else startArena()
+}
+
+function startArena() {
   const dashButton = TouchScreenControls.getMutableOrNull(engine.RootEntity)?.touchInputs
     .find(button => button.inputAction === InputAction.IA_SECONDARY)
   if (dashButton) dashButton.hide = false
@@ -64,6 +78,7 @@ export function startClient() {
   setupSoloAvatarVisibility()
 
   setupArenaLighting()
+  if (isMobile()) setupMobileArena()
 
   const nametagArea = engine.addEntity()
   const dimensions = point(60, 12, 60)
@@ -86,4 +101,9 @@ export function startClient() {
   setupArenaCameraOcclusion(() => game.resultOcclusionFocus)
   setupEncounterHud(game)
   engine.addSystem(dt => game.update(dt), 5, 'BACKFIRE encounter')
+  if (isMobile()) {
+    const updateControls = updateMobileControls(game)
+    updateControls()
+    engine.addSystem(updateControls, 6, 'BACKFIRE touch controls')
+  }
 }

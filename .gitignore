@@ -27,5 +27,6 @@ yarn-error.log*
 
 # Separately sourced assets kept in the original Creator Hub project
 /assets/asset-packs/
+/assets/Models/Junkyard/Props/Mobile Grass/
 /assets/Backfire/Audio/arena-drums-phase-*.ogg
 /assets/Backfire/Audio/card-spin.ogg

@@ -16,7 +16,7 @@ export type BattleAim = {
   clear(): void
   hideGuide?(): void
   update(time: number, warden: WardenMotion, player: Point, range: number, ready: boolean,
-    showGuide: boolean): Hover | undefined
+    showGuide: boolean, weakPoint?: WeakPointPart): Hover | undefined
 }
 export type BattlePorts = {
   fx: BattleEffects
@@ -275,7 +275,7 @@ export class Battle {
         const stats = this.stats(weapon)
         const remaining = this.fireCooldown
         const aim = this.aim.update(this.now, this.warden, this.player, stats.range, remaining === 0,
-          this.tutorialStep !== undefined || aimGuideVisible(stats.cooldown, remaining))
+          this.tutorialStep !== undefined || aimGuideVisible(stats.cooldown, remaining), this.weakPoint?.part)
         if (aim) this.fire(weapon, aim)
         if (dodge) this.dodge()
       }

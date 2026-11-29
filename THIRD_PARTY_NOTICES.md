@@ -11,6 +11,7 @@ The MIT license covers the original BACKFIRE source code and its documentation. 
 The published World is the playable version with its full asset set. For a full local preview, restore these files from an authorized copy of the Creator Hub project:
 
 - `assets/asset-packs/` contains imported Decentraland Creator Hub models and scene assets. [Decentraland asset packs](https://github.com/decentraland/asset-packs)
+- `assets/Models/Junkyard/Props/Mobile Grass/` contains the mobile variants of the Creator Hub shore grass and the shared texture.
 - `assets/Backfire/Audio/card-spin.ogg` uses an Epidemic Sound effect.
 - `assets/Backfire/Audio/arena-drums-phase-*.ogg` contains the phase music cues.
 

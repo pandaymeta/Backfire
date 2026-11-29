@@ -1,3 +1,4 @@
+import { mobileModel } from '../mobileModels'
 import {
   ColliderLayer, engine, Entity, GltfContainer, GltfNodeModifiers, Material, MaterialTransparencyMode,
   ParticleSystem, PBParticleSystem_BlendMode, PBParticleSystem_PlaybackState, Transform, VisibilityComponent
@@ -59,7 +60,7 @@ export class PickupVisual {
     this.style = style
     const parts = this.parts
     if (!parts) return
-    GltfContainer.getMutable(parts.model).src = 'assets/Backfire/' + style.src
+    GltfContainer.getMutable(parts.model).src = mobileModel('assets/Backfire/' + style.src)
     Transform.getMutable(parts.model).scale = Vector3.create(style.scale, style.scale, style.scale)
     this.tintGlow(parts.glow)
     const { r, g, b } = style.sparkle
@@ -123,7 +124,7 @@ export class PickupVisual {
   private create(): PickupParts {
     const model = engine.addEntity()
     GltfContainer.create(model, {
-      src: 'assets/Backfire/' + this.style.src,
+      src: mobileModel('assets/Backfire/' + this.style.src),
       visibleMeshesCollisionMask: ColliderLayer.CL_NONE,
       invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
     })
@@ -160,7 +161,7 @@ export class PickupVisual {
     const entity = engine.addEntity()
     Transform.create(entity, { scale: Vector3.create(0.78, 1.6, 0.78) })
     GltfContainer.create(entity, {
-      src: pickupGlowModel,
+      src: mobileModel(pickupGlowModel),
       visibleMeshesCollisionMask: ColliderLayer.CL_NONE,
       invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
     })

@@ -1,3 +1,4 @@
+import { mobileModel } from './mobileModels'
 import { AvatarMask } from '@dcl/ecs'
 import {
   AvatarAnchorPointType, AvatarAttach, AvatarEmoteCommand, ColliderLayer, EmoteState, engine, Entity,
@@ -125,8 +126,8 @@ function playWeaponPose(pose: WeaponPose) {
     mask: AvatarMask.AM_UPPER_BODY
   }).then(
     result => {
-      if (request === poseRequest && result.success) armPose = true
-      else if (!equippedWeapon && !activeDefeat && result.success) void stopEmote({})
+      if (request === poseRequest && result?.success) armPose = true
+      else if (!equippedWeapon && !activeDefeat && result?.success) void stopEmote({})
     },
     error => console.error('Could not play player weapon animation', error)
   )
@@ -202,7 +203,7 @@ export function equipPlayerWeapon(weapon: PlayerWeapon) {
     requestedPose = undefined
     readyPlayerWeapon()
   }
-  const src = weaponModels[weapon]
+  const src = mobileModel(weaponModels[weapon])
   if (heldWeapon !== undefined) {
     const model = GltfContainer.getMutable(heldWeapon)
     if (model.src !== src) model.src = src

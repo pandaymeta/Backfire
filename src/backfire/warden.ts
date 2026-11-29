@@ -3,7 +3,8 @@ import {
   LoadingState, Material, MaterialTransparencyMode, Transform, VisibilityComponent, type PBGltfNodeModifiers
 } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { redBodyPulse, WardenMotion, wardenStandingY, type HitPulseTint, type WeakPointPart } from './wardenMotion'
+import { isMobile } from '@dcl/sdk/platform'
+import { redBodyPulse, WardenMotion, wardenStandingY, type HitPulseTint, type WardenFrame, type WeakPointPart } from './wardenMotion'
 import { clamp01, type Side, type Weapon } from './rules'
 
 const model = 'assets/Models/ArmoryBoss/Encounter/WardenCombat.glb'
@@ -13,8 +14,18 @@ const armorModels: Record<Weapon, string> = {
   rocket: 'assets/Models/ArmoryBoss/Encounter/WardenArmor-Rocket.glb',
   tesla: 'assets/Models/ArmoryBoss/Encounter/WardenArmor-Volt.glb'
 }
-export const wardenArmorAssets = Object.values(armorModels)
 const sides = ['L', 'R'] as const
+
+function mobileArmorModel(weapon: Weapon, side: Side) {
+  const sideSuffix = weapon === 'flame' || weapon === 'tesla' ? '-' + side : ''
+  return armorModels[weapon].replace(/\.glb$/, sideSuffix + '-socket-mobile.glb')
+}
+
+export function wardenArmorAssets() {
+  if (!isMobile()) return Object.values(armorModels)
+  return [...new Set((Object.keys(armorModels) as Weapon[]).flatMap(weapon =>
+    sides.map(side => mobileArmorModel(weapon, side))))]
+}
 const idle = 'Idle'
 const introTauntClip = 'Robot_Intro_Taunt'
 const rigRoot = 'Robot Warrior Rig | Weapon Selectors/'
@@ -88,6 +99,7 @@ function weakPointModifier({ path, weapon, level }: WeakPointMaterial): PBGltfNo
 }
 
 export class Warden extends WardenMotion {
+  private readonly mobile = isMobile()
   private readonly armor: Record<Side, ArmorSlot>
   private readonly animatedParts: Entity[]
   private hitPulseLevel = 0
@@ -117,7 +129,8 @@ export class Warden extends WardenMotion {
   }
 
   prepareArmor(loadout: { L: Weapon; R: Weapon }) {
-    if (this.animatedParts.length > 1) return
+    const { left, right } = this.frame()
+    if (left || right) return
     // Instantiate the selected pair during the card flight so the receive clips can start together.
     for (const side of sides) this.setArmorSource(side, loadout[side])
   }
@@ -133,7 +146,7 @@ export class Warden extends WardenMotion {
     slot.weapon = weapon
     if (weapon) {
       GltfContainer.createOrReplace(entity, {
-        src: armorModels[weapon],
+        src: this.mobile ? mobileArmorModel(weapon, side) : armorModels[weapon],
         visibleMeshesCollisionMask: ColliderLayer.CL_NONE,
         invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
       })
@@ -239,6 +252,29 @@ export class Warden extends WardenMotion {
     tr.rotation = this.rotation
   }
 
+  override advance(dt: number) {
+    const footfall = super.advance(dt)
+    this.updateArmorSockets()
+    return footfall
+  }
+
+  override sync(frame: WardenFrame, dt: number) {
+    super.sync(frame, dt)
+    this.updateArmorSockets()
+  }
+
+  private updateArmorSockets() {
+    if (!this.mobile) return
+    for (const side of sides) {
+      const slot = this.armor[side]
+      if (!slot.weapon || !VisibilityComponent.get(slot.entity).visible) continue
+      const pose = this.armorSocketTransform(side)
+      const transform = Transform.getMutable(slot.entity)
+      transform.position = pose.position
+      transform.rotation = pose.rotation
+    }
+  }
+
   private bodyClip(clip: string) {
     // The body shares clips by arm stance. The equipped forearms keep their own loadout clips.
     return clip.replace(/__[a-z]+_L__[a-z]+_R$/, '__Armed' + this.poseVariant())
@@ -253,7 +289,7 @@ export class Warden extends WardenMotion {
       if (!weapon) continue
       const { entity } = this.armor[side]
       if (!VisibilityComponent.get(entity).visible) VisibilityComponent.getMutable(entity).visible = true
-      this.animatedParts.push(entity)
+      if (!this.mobile) this.animatedParts.push(entity)
     }
     const blend = this.blend
     const weight = this.blendWeight()
@@ -273,6 +309,7 @@ export class Warden extends WardenMotion {
       })
     }
     super.setAnimation(clip, speed, loop, reset)
+    this.updateArmorSockets()
   }
 
   protected applyBlend() {

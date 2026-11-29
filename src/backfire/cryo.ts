@@ -1,3 +1,4 @@
+import { mobileModel } from '../mobileModels'
 import { ColliderLayer, engine, Entity, GltfContainer, GltfNodeModifiers, Material, MaterialTransparencyMode, MeshRenderer, Transform, VisibilityComponent } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
 import { arenaFloorY, clamp01, cryoFreezeSeconds, distanceXZ, point, Point, projectilePoint, Side } from './rules'
@@ -107,7 +108,7 @@ export class CryoFX {
         this.paintWash(entity, 0)
       }
       else {
-        const src = iceMeshPath + mesh + '.glb'
+        const src = mobileModel(iceMeshPath + mesh + '.glb')
         GltfContainer.create(entity, { src,
           visibleMeshesCollisionMask: ColliderLayer.CL_NONE, invisibleMeshesCollisionMask: ColliderLayer.CL_NONE })
         GltfNodeModifiers.create(entity, { modifiers: [{ path: '', castShadows: false }] })

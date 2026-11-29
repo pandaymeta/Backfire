@@ -6,7 +6,7 @@ import { reticleTints } from './aim'
 import {
   resultStarDropSeconds, resultStarImpactAt, resultStarSettleSeconds, type Encounter, type PickupFlight
 } from './encounter'
-import { hudImages, hudWeaponRenders, victoryStarTexturePath } from './hudAssets'
+import { hudImages, hudWeaponRenders, mobileTitleTexture, victoryStarTexturePath } from './hudAssets'
 import { unnamedPlayer } from './playerName'
 import { tutorialTrailColor, tutorialTrailTexture } from './tutorialTrail'
 import { bossModes, cardDealTiming, clamp01, weapons, type Stage, type Weapon } from './rules'
@@ -20,6 +20,7 @@ const gold = Color4.create(1, 0.76, 0.28, 1)
 const muted = Color4.create(0.73, 0.71, 0.72, 1)
 const ink = Color4.create(0.05, 0.035, 0.06, 0.90)
 const modalBackdrop = Color4.create(0, 0, 0, 0.94)
+const mobileModalBackdrop = Color4.create(0, 0, 0, 0.55)
 const hudTextShadow = Color4.create(0.07, 0.025, 0.015, 0.86)
 const letterboxBlack = Color4.Black()
 const letterboxFraction = 0.19
@@ -38,12 +39,22 @@ const absolute = (left: number, top: number, width: number, height: number, bloc
 
 function layout() {
   const dimensions = UiCanvasInformation.getOrNull(engine.RootEntity)
-  const pixelsWide = dimensions?.width || 1920
-  const pixelsHigh = dimensions?.height || 1080
-  const pixelScale = Math.min(pixelsWide / 1920, pixelsHigh / 1080)
+  // React ECS overrides a 16:9 virtual canvas to 1600×720 on mobile.
+  const mobile = isMobile()
+  const referenceWidth = mobile ? 1600 : 1920
+  const referenceHeight = mobile ? 720 : 1080
+  const pixelsWide = dimensions?.width || referenceWidth
+  const pixelsHigh = dimensions?.height || referenceHeight
+  const pixelScale = Math.min(pixelsWide / referenceWidth, pixelsHigh / referenceHeight)
   const w = pixelsWide / pixelScale
   const h = pixelsHigh / pixelScale
-  return { w, h, pixelScale, scale: Math.min(w / 1440, h / 900, 1.22) }
+  if (!mobile) return { w, h, pixelScale, scale: Math.min(w / 1440, h / 900, 1.22) }
+
+  const inset = dimensions?.screenInsetArea
+  const safeX = Math.max(inset?.left ?? 0, inset?.right ?? 0) / pixelScale
+  const safeY = Math.max(inset?.top ?? 0, inset?.bottom ?? 0) / pixelScale
+  const scale = Math.max(0.25, Math.min((w - 2 * safeX) / 1180, (h - 2 * safeY) / 760, 1))
+  return { w, h, pixelScale, scale }
 }
 
 function text(value: string, x: number, y: number, w: number, h: number, size: number, color = white,
@@ -202,12 +213,13 @@ function pickerShadow(width: number, height: number, s: number, shape: 'card' | 
   })
 }
 
-function weaponPickerHeading(x: number, y: number, width: number, s: number) {
+function weaponPickerHeading(x: number, y: number, width: number, s: number, titleReady: boolean) {
   const height = 108 * s
   return <UiEntity uiTransform={absolute(x, y, width, height)}>
     {pickerShadow(width, height, s, 'banner')}
     {slantedBanner(0, 0, width, height, undefined,
-      shadowedText('CHOOSE YOUR WEAPON', 0, 11 * s, width, 46 * s, 35 * s, gold),
+      titleReady ? mobileTitle('CHOOSE YOUR WEAPON', 0, 11 * s, width, 46 * s, 33 * s)
+        : shadowedText('CHOOSE YOUR WEAPON', 0, 11 * s, width, 46 * s, 35 * s, gold),
       shadowedText('The boss will take the other two.', 0, 57 * s, width, 37 * s, 24 * s))}
   </UiEntity>
 }
@@ -237,12 +249,14 @@ function CardPicker({ game, width, height, s }: { game: Encounter; width: number
   }
 
   const cardScale = 0.91 * s
-  const cardW = cardWidth * cardScale, cardH = cardHeight * cardScale, stride = cardW + 49 * s
+  const mobile = isMobile()
+  const cardW = cardWidth * cardScale, cardH = cardHeight * cardScale, stride = cardW + (mobile ? 26 : 49) * s
   const firstY = (height - cardH) / 2 + 38 * s
   const headingWidth = 612 * s
   const flight = game.flight
   const flightProgress = flight ? clamp01(game.cardFlightAge / cardFlightSeconds) : 0
-  const backdrop = flight ? { ...modalBackdrop, a: modalBackdrop.a * (1 - flightProgress) } : modalBackdrop
+  const dim = mobile ? mobileModalBackdrop : modalBackdrop
+  const backdrop = flight ? { ...dim, a: dim.a * (1 - flightProgress) } : dim
   const dealAge = game.cardDealAge
   const dealt = dealAge >= cardDealTiming(game.cards.length - 1).end
   const canChoose = !flight && dealt
@@ -250,7 +264,8 @@ function CardPicker({ game, width, height, s }: { game: Encounter; width: number
   return (
     <UiEntity uiTransform={absolute(0, 0, width, height, true)} uiBackground={{ color: backdrop }}>
       {dealt && flightProgress < 0.16
-        ? weaponPickerHeading((width - headingWidth) / 2, firstY - 143 * s, headingWidth, s) : null}
+        ? weaponPickerHeading((width - headingWidth) / 2, firstY - 143 * s, headingWidth, s,
+          mobile && game.startupImageReady(mobileTitleTexture)) : null}
       {game.cards.map((weapon, i) => {
         const { turns, start, spinSeconds } = cardDealTiming(i)
         const spin = clamp01((dealAge - start) / spinSeconds)
@@ -259,7 +274,8 @@ function CardPicker({ game, width, height, s }: { game: Encounter; width: number
         const squeeze = Math.max(0.035, Math.abs(facing))
         const faceUp = rotation >= turns + 0.25
         const detailOpacity = clamp01((squeeze - 0.91) / 0.09)
-        const hoverAmount = cardHoverAmount(hover, i, game.uiTime)
+        const hoverAmount = mobile ? 0 : cardHoverAmount(hover, i, game.uiTime)
+        const sheenAge = mobile ? 0 : dealAge
         const motionScale = flight ? Math.max(0.08, 1 - flightProgress ** 1.35 * 0.91) : 1
         const baseUnit = cardScale * motionScale
         const hoverScale = 1 + 0.08 * hoverAmount
@@ -282,17 +298,17 @@ function CardPicker({ game, width, height, s }: { game: Encounter; width: number
           <UiEntity key={weapon + ':' + level} uiTransform={{
             ...absolute(x - dw / 2, y - dh / 2, dw, dh, canChoose), opacity
           }}
-            onMouseEnter={canChoose ? () => {
+            onMouseEnter={canChoose && !mobile ? () => {
               updateHover(i, true)
               game.playUiSound('cardHover')
             } : undefined}
-            onMouseLeave={canChoose ? () => updateHover(i, false) : undefined}
+            onMouseLeave={canChoose && !mobile ? () => updateHover(i, false) : undefined}
             onMouseUp={canChoose ? () => game.equip(i) : undefined}>
             {pickerShadow(dw, dh, unit, 'card', squeeze)}
             <UiEntity uiTransform={{ ...absolute(0, 0, dw, dh), overflow: 'hidden' }}>
               {faceUp ? [
                 gradientSurface(dw, dh, cardRadius * unit * squeeze, cardRim * unit * squeeze, cardRim * unit,
-                  face(dealAge + i * cardFaceStaggerSeconds), outline(dealAge + i * cardRimStaggerSeconds)),
+                  face(sheenAge + i * cardFaceStaggerSeconds), outline(sheenAge + i * cardRimStaggerSeconds)),
                 <UiEntity key="rays" uiTransform={{
                   ...absolute((cardWidth - cardRaySize) / 2 * unit * squeeze, (208 - cardRaySize / 2) * unit,
                     cardRaySize * unit * squeeze, cardRaySize * unit), opacity: 0.68
@@ -333,8 +349,9 @@ function RoundTitle({ game, flightAt, w, h, s }: { game: Encounter; flightAt: nu
   const elapsed = game.uiTime - startsAt
   if (elapsed < 0 || elapsed >= roundTitleSeconds + roundTitleTrail[0].delay) return null
 
-  const width = Math.min(1360 * s, w * 0.89)
-  const size = Math.min(156 * s, width / 8)
+  const mobile = isMobile()
+  const width = mobile ? Math.min(930 * s, w * 0.72) : Math.min(1360 * s, w * 0.89)
+  const size = Math.min((mobile ? 94 : 156) * s, width / 8)
   const height = size * 1.4
   const y = (h - height) / 2
   const label = roundTitleLabels[game.stage - 1]
@@ -343,6 +360,18 @@ function RoundTitle({ game, flightAt, w, h, s }: { game: Encounter; flightAt: nu
     const exit = clamp01((time - (roundTitleSeconds - roundTitleExitSeconds)) / roundTitleExitSeconds)
     return (w - width) / 2 + (exit ** 3 - (1 - enter) ** 3) * (w + width) / 2
   }
+  if (mobile) {
+    if (elapsed >= roundTitleSeconds) return null
+    const fadeIn = clamp01(elapsed / roundTitleEnterSeconds)
+    const fadeOut = clamp01((roundTitleSeconds - elapsed) / roundTitleExitSeconds)
+    const x = (w - width) / 2
+    return <UiEntity uiTransform={{ ...absolute(0, 0, w, h), opacity: Math.min(fadeIn, fadeOut) }}>
+      {game.startupImageReady(mobileTitleTexture)
+        ? mobileTitle(label, x, y, width, height, size)
+        : shadowedText(label, x, y, width, height, size, roundTitleColor)}
+    </UiEntity>
+  }
+
   const x = position(elapsed)
   const visible = elapsed < roundTitleSeconds
   return <UiEntity uiTransform={{ ...absolute(0, 0, w, h), overflow: 'hidden' }}>
@@ -381,6 +410,26 @@ function atlas(x: number, y: number, width: number, height: number, textureWidth
   return [left, bottom, left, top, right, top, right, bottom]
 }
 
+// These labels use the game's display typeface on clients that fall back to a system font.
+const mobileTitleFrames = {
+  'ROUND 1': [376, 73, 0],
+  'ROUND 2': [390, 73, 100],
+  'FINAL ROUND': [587, 73, 200],
+  'YOU WIN': [398, 73, 300],
+  'DEFEAT': [346, 70, 400],
+  'CHOOSE YOUR WEAPON': [1030, 73, 500],
+  'Tap Anywhere to Continue': [1126, 95, 600]
+} as const
+
+function mobileTitle(label: keyof typeof mobileTitleFrames, x: number, y: number, w: number, h: number, maxHeight: number) {
+  const [textureWidth, textureHeight, row] = mobileTitleFrames[label]
+  const height = Math.min(maxHeight, h, w * textureHeight / textureWidth)
+  const width = height * textureWidth / textureHeight
+  return <UiEntity uiTransform={absolute(x + (w - width) / 2, y + (h - height) / 2, width, height)}
+    uiBackground={{ texture: { src: mobileTitleTexture }, textureMode: 'stretch',
+      uvs: atlas(0, row, textureWidth, textureHeight, 1536, 704) }} />
+}
+
 function uiButtonEvents(game: Encounter, action: () => void, enabled = true, onHover?: () => void) {
   if (!enabled) return undefined
   return {
@@ -393,10 +442,10 @@ function uiButtonEvents(game: Encounter, action: () => void, enabled = true, onH
 }
 
 function icon(kind: Icon, left: number, top: number, size: number,
-  events?: ReturnType<typeof uiButtonEvents>, opacity = 1) {
+  events?: ReturnType<typeof uiButtonEvents>, opacity = 1, color?: Color4) {
   const standalone = kind === 'coin' || kind === 'trophy'
   return <UiEntity uiTransform={{ ...absolute(left, top, size, size, Boolean(events)), opacity }} {...events} uiBackground={{
-    texture: standalone ? iconTextures[kind] : progressionTexture, textureMode: 'stretch',
+    texture: standalone ? iconTextures[kind] : progressionTexture, textureMode: 'stretch', color,
     uvs: standalone ? undefined : atlas(iconX[kind], 0, 64, 64)
   }} />
 }
@@ -414,7 +463,13 @@ const cornerIconSpacing = cornerIconDiameter + 6
 const learnRingTexture = { src: hudImages.learnRing, wrapMode: 'clamp', filterMode: 'bi-linear' } as const
 
 function cornerHud(w: number, h: number, s: number) {
-  return { x: w - 60 * s, y: Math.max(72 * s, h * 0.072) }
+  if (!isMobile()) return { x: w - 60 * s, y: Math.max(72 * s, h * 0.072) }
+  const { pixelScale } = layout()
+  const inset = UiCanvasInformation.getOrNull(engine.RootEntity)?.screenInsetArea
+  return {
+    x: w - (inset?.right ?? 0) / pixelScale - 50 * s,
+    y: (inset?.top ?? 0) / pixelScale + 48 * s
+  }
 }
 
 function cornerIcon(kind: 'coin' | 'trophy', left: number, top: number, size: number,
@@ -501,7 +556,7 @@ function weaponFrame(weapon: Weapon, width: number, height: number, s: number, r
 
 function panel(w: number, h: number, width: number, height: number, children: ReactEcs.JSX.Element,
   surface?: ReactEcs.JSX.Element) {
-  return <UiEntity uiTransform={absolute(0, 0, w, h, true)} uiBackground={{ color: modalBackdrop }}>
+  return <UiEntity uiTransform={absolute(0, 0, w, h, true)} uiBackground={{ color: isMobile() ? mobileModalBackdrop : modalBackdrop }}>
     <UiEntity uiTransform={absolute((w - width) / 2, (h - height) / 2, width, height)}
       uiBackground={surface ? undefined : { color: ink }}>
       {surface ?? rect(0, 0, width, 3, gold)}
@@ -738,7 +793,8 @@ function welcomePanel(game: Encounter, w: number, h: number, s: number) {
   const logoX = slantedPanelRowLeft(width, height, logoY, logoWidth, logoHeight)
   const playX = slantedPanelRowLeft(width, height, buttonY, 2 * buttonWidth + buttonGap, buttonHeight)
   const ready = !game.progress.buying
-  return <UiEntity uiTransform={absolute(w - width - resultPanelRightMargin * s, (h - height) / 2, width, height)}>
+  const left = isMobile() ? (w - width) / 2 : w - width - resultPanelRightMargin * s
+  return <UiEntity uiTransform={absolute(left, (h - height) / 2, width, height)}>
     {slantedPanelSurface(width, height, s)}
     <UiEntity uiTransform={absolute(logoX, logoY, logoWidth, logoHeight)}
       uiBackground={{ texture: { src: hudImages.logo }, textureMode: 'stretch' }} />
@@ -761,7 +817,8 @@ function result(game: Encounter, w: number, h: number, s: number, pixelScale: nu
   const snap = (value: number) => Math.round(value * pixelScale) / pixelScale
   const buttonWidth = snap(288 * s), buttonHeight = snap(64.8 * s)
   const buttonGap = snap(6 * s)
-  const panelX = snap(w - width - resultPanelRightMargin * s + 64 * s * remaining ** 3)
+  const left = isMobile() ? (w - width) / 2 : w - width - resultPanelRightMargin * s
+  const panelX = snap(left + 64 * s * remaining ** 3)
   const panelY = snap((h - height) / 2)
   const titleY = 14 * s, titleWidth = width - 110 * s, titleHeight = 146 * s
   const causeY = 163 * s, causeWidth = width - 112 * s, causeHeight = 33 * s
@@ -785,8 +842,10 @@ function result(game: Encounter, w: number, h: number, s: number, pixelScale: nu
       s, i < rewards.stars, age)) : null}
     {won && showButtons ? shadowedText(rewardLabel, rowLeft(rewardY, rewardWidth, rewardHeight), rewardY,
       rewardWidth, rewardHeight, 20 * s, gold) : null}
-    {shadowedText(won ? 'YOU WIN' : 'DEFEAT', rowLeft(titleY, titleWidth, titleHeight), titleY, titleWidth,
-      titleHeight, 114 * s, roundTitleColor)}
+    {isMobile() && game.startupImageReady(mobileTitleTexture)
+      ? mobileTitle(won ? 'YOU WIN' : 'DEFEAT', rowLeft(titleY, titleWidth, titleHeight), titleY, titleWidth, titleHeight, 91 * s)
+      : shadowedText(won ? 'YOU WIN' : 'DEFEAT', rowLeft(titleY, titleWidth, titleHeight), titleY, titleWidth,
+        titleHeight, 114 * s, roundTitleColor)}
     {showCause ? shadowedText(cause, rowLeft(causeY, causeWidth, causeHeight), causeY, causeWidth, causeHeight, 20 * s) : null}
     {showButtons ? <SlantedButton game={game} label="TRY AGAIN"
       x={retryX} y={buttonY} width={buttonWidth} height={buttonHeight}
@@ -810,14 +869,22 @@ function revealStar(slot: number, x: number, y: number, s: number, earned: boole
   const opacity = landed ? 1 : smoothstep(clamp01(approach / 0.22))
   const ringSize = size * (0.80 + 0.91 * settle)
   const frame = Math.floor(Math.max(0, stampAge) * victoryStarFramesPerSecond) % victoryStarFrames.length
+  const outlineAt = anchor - size / 2
+  const starX = anchor - starSize / 2, starY = starX - lift
+  const shadowX = size * 0.045, shadowY = size * 0.065
+  const starBackground = { texture: victoryStarTexture, textureMode: 'stretch', uvs: victoryStarFrames[frame] } as const
 
   return <UiEntity key={slot} uiTransform={absolute(x - anchor, y - anchor, 2 * anchor, 2 * anchor)}>
-    {!landed ? icon('outline', anchor - size / 2, anchor - size / 2, size, undefined, 0.64) : null}
+    {!landed ? icon('outline', outlineAt + shadowX, outlineAt + shadowY, size, undefined, 0.64, hudTextShadow) : null}
+    {!landed ? icon('outline', outlineAt, outlineAt, size, undefined, 0.64) : null}
     {landed && settle < 1 ? <UiEntity uiTransform={absolute(anchor - ringSize / 2, anchor - ringSize / 2, ringSize, ringSize)}
       uiBackground={{ texture: learnRingTexture, textureMode: 'stretch', color: { ...gold, a: 0.9 * (1 - settle) ** 2 } }} /> : null}
     {opacity > 0 ? <UiEntity uiTransform={{
-      ...absolute(anchor - starSize / 2, anchor - starSize / 2 - lift, starSize, starSize), opacity
-    }} uiBackground={{ texture: victoryStarTexture, textureMode: 'stretch', uvs: victoryStarFrames[frame] }} /> : null}
+      ...absolute(starX + shadowX, starY + shadowY, starSize, starSize), opacity
+    }} uiBackground={{ ...starBackground, color: hudTextShadow }} /> : null}
+    {opacity > 0 ? <UiEntity uiTransform={{
+      ...absolute(starX, starY, starSize, starSize), opacity
+    }} uiBackground={starBackground} /> : null}
   </UiEntity>
 }
 
@@ -1181,6 +1248,8 @@ const dustLayers = [
   { src: hudImages.dustWind, tileWidth: 1024, tileHeight: 512, right: 264, down: 57, parallax: 30, glints: true },
   { src: hudImages.dustNear, tileWidth: 1024, tileHeight: 1024, right: 416, down: 89, parallax: 53 }
 ] as const
+const mobileDustLayer = { src: hudImages.dustWind, tileWidth: 1024, tileHeight: 512, right: 172, down: 37, parallax: 19 }
+const mobileDustTint = Color4.create(0.67, 0.60, 0.52, 1)
 
 const dustWindByStage = { 1: 0.62, 2: 1.15, 3: 1.95 } as const
 const referenceDustHeight = 1280
@@ -1191,9 +1260,11 @@ function tileOffset(value: number, tileSize: number) {
   return fraction - Math.floor(fraction)
 }
 
-function createDustRenderer() {
+function createDustRenderer(mobile: boolean) {
+  const layers = mobile ? [mobileDustLayer] : dustLayers
+  const textureHeight = mobile ? 840 : referenceDustHeight
   const tile = { wrapMode: 'repeat', filterMode: 'bi-linear' } as const
-  const offsets = dustLayers.map(() => ({ x: 0, y: 0 }))
+  const offsets = layers.map(() => ({ x: 0, y: 0 }))
   let previousPosition: Vector3 | undefined
   let previousForward: Vector3 | undefined
   let previousTime = 0
@@ -1226,7 +1297,7 @@ function createDustRenderer() {
         previousPosition = undefined
         previousForward = undefined
       }
-      for (const [i, layer] of dustLayers.entries()) {
+      for (const [i, layer] of layers.entries()) {
         const shiftX = travelX * layer.parallax + turnX * dustTurnScale
         const shiftY = travelY * layer.parallax + turnY * dustTurnScale
         // Keep the camera's parallax from cancelling the wind when the player moves with it.
@@ -1239,16 +1310,16 @@ function createDustRenderer() {
 
     const viewport = absolute(0, 0, w, h)
     const sparkle = 0.5 + 0.25 * (Math.sin(elapsed * 4.7) + Math.sin(elapsed * 8.2 + 0.9))
-    return dustLayers.flatMap((layer, i) => {
+    return layers.flatMap((layer, i) => {
       const left = tileOffset(offsets[i].x, layer.tileWidth)
-      const horizontalTiles = referenceDustHeight * w / (h * layer.tileWidth)
-      const verticalTiles = referenceDustHeight / layer.tileHeight
+      const horizontalTiles = textureHeight * w / (h * layer.tileWidth)
+      const verticalTiles = textureHeight / layer.tileHeight
       const top = Math.ceil(verticalTiles) + tileOffset(offsets[i].y, layer.tileHeight)
       const right = left + horizontalTiles
       const bottom = top - verticalTiles
       const uvs = [left, bottom, left, top, right, top, right, bottom]
       const grain = <UiEntity key={layer.src} uiTransform={viewport} uiBackground={{
-        texture: { src: layer.src, ...tile }, textureMode: 'stretch', uvs
+        texture: { src: layer.src, ...tile }, textureMode: 'stretch', uvs, color: mobile ? mobileDustTint : undefined
       }} />
 
       if (!('glints' in layer)) return [grain]
@@ -1293,9 +1364,9 @@ const tutorialBanners = {
   ultimate: 'FIRE AN ULTIMATE'
 }
 const mobileTutorialBanners = {
-  weakPoint: 'TAP THE <color=#FF5559>RED</color> WEAK POINT',
+  weakPoint: 'TAP E WHEN THE RETICLE LOCKS ON',
   vial: tutorialBanners.vial,
-  ultimate: 'TAP THE BOSS TO FIRE YOUR ULTIMATE'
+  ultimate: 'TAP E TO FIRE YOUR ULTIMATE'
 }
 const tutorialFollowupSeconds = 5
 const tutorialFollowups = ["DODGE BOSS' ATTACKS", 'KILL THE BOSS AND CLAIM YOUR VICTORY']
@@ -1350,7 +1421,7 @@ function learnPanel(game: Encounter, w: number, h: number, s: number) {
   const controls = mobile ? [
     row(0, 'MOVE', 'Drag the on-screen joystick'),
     row(1, 'DASH', 'Tap F on the right to dodge'),
-    row(2, 'FIRE', 'Tap the boss when your weapon is ready')
+    row(2, 'FIRE', 'Tap E when the reticle is green')
   ] : [
     row(0, 'MOVE', 'Move around the arena', <UiEntity uiTransform={absolute(5 * s, 7 * s, 80 * s, 49 * s)}>
       {tutorialKeycap('W', 27 * s, 0, 25 * s, 23 * s)}
@@ -1384,8 +1455,10 @@ function learnPanel(game: Encounter, w: number, h: number, s: number) {
         row(0, 'READY', 'In range with a clear shot', marker(reticleTints.ready), Color4.create(...reticleTints.ready, 1)),
         row(1, 'COOLDOWN', 'Weapon is recharging', marker(reticleTints.cooldown),
           Color4.create(...reticleTints.cooldown, 1)),
-        row(2, 'TOO FAR / BLOCKED', 'Get closer or clear your view', marker(reticleTints.unavailable)),
-        row(3, 'WEAK POINT', 'Aim at the part glowing red', marker([1, 0.33, 0.35]), Color4.fromHexString('#FF5559')),
+        row(2, 'TOO FAR / BLOCKED', 'Get closer or clear your view',
+          marker(mobile ? reticleTints.mobileUnavailable : reticleTints.unavailable)),
+        row(3, 'WEAK POINT', mobile ? 'Locks on to a clear red weak point' : 'Aim at the part glowing red',
+          marker([1, 0.33, 0.35]), Color4.fromHexString('#FF5559')),
         row(4, 'POWER-UP', 'Collect a vial to charge up', <UiEntity uiTransform={absolute(7 * s, 6 * s, 73 * s, 52 * s)}>
           <UiEntity uiTransform={absolute(0, 12 * s, 28 * s, 28 * s)} uiBackground={{
             texture: { src: tutorialTrailTexture }, textureMode: 'stretch', color: { ...tutorialTrailColor, a: 1 }
@@ -1393,7 +1466,7 @@ function learnPanel(game: Encounter, w: number, h: number, s: number) {
           <UiEntity uiTransform={absolute(24 * s, 0, 49 * s, 49 * s)}
             uiBackground={{ texture: vialTexture, textureMode: 'stretch', uvs: vialUvs.flame }} />
         </UiEntity>, gold),
-        row(5, 'ULTIMATE', mobile ? 'Tap the boss at ULT READY' : 'Left-click at ULT READY',
+        row(5, 'ULTIMATE', mobile ? 'Tap E at ULT READY' : 'Left-click at ULT READY',
           <UiEntity uiTransform={absolute(19 * s, 7 * s, 50 * s, 50 * s)}>
           <UiEntity uiTransform={absolute(0, 0, 50 * s, 50 * s)}
             uiBackground={{ texture: weaponBadgeTexture, textureMode: 'stretch', uvs: weaponBadgeUvs[weaponBadgeTile.flame] }} />
@@ -1446,11 +1519,15 @@ function powerUpHud(game: Encounter, w: number, h: number, scale: number) {
 
 function reticleHint(game: Encounter, status: NonNullable<Encounter['aimStatus']>,
   w: number, h: number, s: number, pixelScale: number) {
+  const hint = aimHints[status]
+  if (isMobile()) {
+    const tint = status === 'cooldown' ? reticleTints.cooldown : reticleTints.mobileUnavailable
+    return instructionWord(hint.label, w, h, s, Color4.create(...tint, 1), 33 * s)
+  }
   const pointer = game.aimingReticle
   if (!pointer) return null
-  const hint = aimHints[status]
   const ready = status === 'ready'
-  const showMouse = ready && !isMobile()
+  const showMouse = ready
   const mouseSize = 46 * s
   const hintHeight = showMouse ? mouseSize : 34 * s
   const blink = game.uiTime % 0.85
@@ -1507,10 +1584,10 @@ function combatGuide(game: Encounter, w: number, h: number, s: number, pixelScal
     </UiEntity>
   }
 
-  const status = game.aimingReticle ? game.aimStatus : undefined
+  const status = mobile ? game.rejectedShotStatus : game.aimingReticle ? game.aimStatus : undefined
   const banner = step === 'opening' ? undefined : (mobile ? mobileTutorialBanners : tutorialBanners)[step]
   const instruction = banner ? instructionWord(banner, w, h, s)
-    : mobile ? instructionWord('TAP THE BOSS TO FIRE', w, h, s)
+    : mobile ? instructionWord('TAP E TO FIRE', w, h, s)
     : status ? null : aimInstruction(w, h, s)
   return <UiEntity uiTransform={absolute(0, 0, w, h)}>
     {instruction}
@@ -1549,10 +1626,12 @@ function loadingBar(left: number, top: number, width: number, height: number, pe
 
 const continuePromptTexture = { src: hudImages.continuePrompt, wrapMode: 'clamp', filterMode: 'bi-linear' } as const
 
-function continuePrompt(w: number, centerY: number, scale: number, time: number, mobile: boolean) {
+function continuePrompt(game: Encounter, w: number, centerY: number, scale: number, time: number, mobile: boolean) {
   const beat = (1 - Math.cos(time * 2 * Math.PI / 0.85)) / 2
   const pulse = 1 + 0.15 * beat ** 2
-  if (mobile) return shadowedText('Tap Anywhere to Continue', 0, centerY - 20 * scale, w, 40 * scale, 26 * scale * pulse, gold)
+  if (mobile) return game.startupImageReady(mobileTitleTexture)
+    ? mobileTitle('Tap Anywhere to Continue', w * 0.08, centerY - 20 * scale, w * 0.84, 40 * scale, 25 * scale * pulse)
+    : shadowedText('Tap Anywhere to Continue', 0, centerY - 20 * scale, w, 40 * scale, 26 * scale * pulse, gold)
   const width = 367 * scale * pulse
   const height = width * 72 / 984
   return <UiEntity uiTransform={absolute((w - width) / 2, centerY - height / 2, width, height)}>
@@ -1567,12 +1646,12 @@ function startupScreen(game: Encounter, progress: number, w: number, h: number, 
   barAnimation: LoadingBarAnimation) {
   const openingProgress = game.startupOpeningProgress
   if (openingProgress !== undefined) {
-    const barHeight = h * (0.5 - (0.5 - letterboxFraction) * smoothstep(openingProgress))
+    const barHeight = h * (0.5 - (0.5 - (isMobile() ? 0.10 : letterboxFraction)) * smoothstep(openingProgress))
     return blackBars(w, h, scale, barHeight)
   }
   const width = 650 * scale
   const left = (w - width) / 2
-  const logoWidth = 790 * scale
+  const logoWidth = isMobile() ? Math.min(790 * scale, w * 0.78) : 790 * scale
   const logoHeight = logoWidth / 4
   const top = (h - logoHeight - 116 * scale) / 2
   const trackTop = top + logoHeight + 24 * scale
@@ -1595,7 +1674,7 @@ function startupScreen(game: Encounter, progress: number, w: number, h: number, 
         : shadowedText('BACKFIRE', (w - logoWidth) / 2, top, logoWidth, logoHeight, 92 * scale, gold)}
       {ready
         ? mobile || game.startupImageReady(hudImages.continuePrompt)
-          ? continuePrompt(w, trackCenterY, scale, game.uiTime, mobile)
+          ? continuePrompt(game, w, trackCenterY, scale, game.uiTime, mobile)
           : shadowedText('Click Anywhere to Continue', left, trackCenterY - promptHeight / 2, width, promptHeight, 26 * scale, gold)
         : game.startupImageReady(hudImages.loadingBar)
           ? loadingBar(trackLeft, trackTop, trackWidth, trackHeight, percent, game.uiTime, barAnimation)
@@ -1615,7 +1694,7 @@ function smoothstep(progress: number) {
 
 function letterbox(w: number, h: number, scale: number, progress: number, subtitle?: string) {
   if (progress >= 1) return null
-  return blackBars(w, h, scale, h * letterboxFraction * (1 - smoothstep(progress)), subtitle)
+  return blackBars(w, h, scale, h * (isMobile() ? 0.10 : letterboxFraction) * (1 - smoothstep(progress)), subtitle)
 }
 
 function blackBars(w: number, h: number, scale: number, barHeight: number, subtitle?: string) {
@@ -1640,10 +1719,11 @@ function encounterHud(game: Encounter, w: number, h: number, scale: number, pixe
   const { menu } = game.progress
   if (!menu && game.selecting && game.cards.length === 3) return <CardPicker game={game} width={w} height={h} s={scale} />
   const backdropAge = game.showResult ? game.resultAge - resultPanelRevealSeconds : game.welcomeAge ?? 0
-  const backdropOpacity = game.showResult ? modalBackdrop.a : welcomeBackdropOpacity
+  const backdrop = isMobile() ? mobileModalBackdrop : modalBackdrop
+  const backdropOpacity = game.showResult ? backdrop.a : isMobile() ? 0.43 : welcomeBackdropOpacity
   const dim = menu ? 0 : backdropOpacity * smoothstep(clamp01(backdropAge / panelBackdropFadeSeconds))
   if (menu || game.showWelcome || game.showResult || resultReveal !== undefined) return <UiEntity uiTransform={absolute(0, 0, w, h)}>
-    {dim > 0 ? rect(0, 0, w, h, { ...modalBackdrop, a: dim }) : null}
+    {dim > 0 ? rect(0, 0, w, h, { ...backdrop, a: dim }) : null}
     {resultReveal !== undefined ? letterbox(w, h, scale, resultReveal) : null}
     {menu === 'leaderboard' ? leaderboard(game, w, h, scale) : menu === 'upgrades' ?
       <UpgradePanel game={game} w={w} h={h} s={scale} /> : game.showWelcome ? welcomePanel(game, w, h, scale * resultPanelScale)
@@ -1659,7 +1739,8 @@ function encounterHud(game: Encounter, w: number, h: number, scale: number, pixe
 }
 
 export function setupEncounterHud(game: Encounter) {
-  const blowingDust = createDustRenderer()
+  const mobile = isMobile()
+  const blowingDust = createDustRenderer(mobile)
   const loadingBarAnimation: LoadingBarAnimation = { filled: 0, changedAt: -Infinity }
   ReactEcsRenderer.setUiRenderer(() => {
     const { w, h, scale, pixelScale } = layout()
@@ -1670,13 +1751,13 @@ export function setupEncounterHud(game: Encounter) {
     const showLearn = showCorners && game.learnOpen
     // Mount a fresh root so combat cannot inherit the loading screen's pointer target.
     return <UiEntity key="arena-hud" uiTransform={absolute(0, 0, w, h)}>
-      {blowingDust(w, h, game.uiTime, game.stage)}
+      {!mobile || game.startupImageReady(mobileDustLayer.src) ? blowingDust(w, h, game.uiTime, game.stage) : null}
       {showLearn ? learnPanel(game, w, h, scale) : encounterHud(game, w, h, scale, pixelScale)}
       {showLearn ? null : roundTitle(game, w, h, scale)}
       {showCorners ? currencyHud(game, w, h, scale) : null}
       {showTrophy ? trophy(game, w, h, scale) : null}
       {showCorners ? learnButton(game, w, h, scale, showTrophy) : null}
     </UiEntity>
-  }, { virtualWidth: 1920, virtualHeight: 1080 })
+  }, { virtualWidth: 1920, virtualHeight: 1080, screenInset: isMobile() ? 'none' : 'device' })
 }
 

@@ -3,6 +3,8 @@ import {
   Raycast, RaycastQueryType, RaycastResult, Transform, VisibilityComponent
 } from '@dcl/sdk/ecs'
 import { Vector3 } from '@dcl/sdk/math'
+import { isMobile } from '@dcl/sdk/platform'
+import { mobileModel } from './mobileModels'
 
 const propFolder = 'assets/Models/Junkyard/Props/'
 const propCameraMask = ColliderLayer.CL_CUSTOM1
@@ -34,6 +36,7 @@ export function arenaCameraFadeAsset(src: string) {
 }
 
 const sampleInterval = 0.055
+const mobileSampleInterval = 0.085
 const restoreDelay = 0.18
 const sampleHeights = [0.45, 1.35]
 
@@ -47,6 +50,11 @@ type Occluder = {
 }
 
 export function setupArenaCameraOcclusion(resultFocus: () => Vector3 | undefined) {
+  const mobile = isMobile()
+  const obstacles = mobile
+    ? new Map([...arenaObstacles].map(([src, fade]) => [mobileModel(src), fade]))
+    : arenaObstacles
+  const props = mobile ? new Set([...propFades.keys()].map(mobileModel)) : new Set(propFades.keys())
   const raycasters = sampleHeights.map(() => {
     const entity = engine.addEntity()
     Transform.create(entity)
@@ -65,7 +73,7 @@ export function setupArenaCameraOcclusion(resultFocus: () => Vector3 | undefined
     const entity = engine.addEntity()
     Transform.create(entity, { parent })
     GltfContainer.create(entity, {
-      src, visibleMeshesCollisionMask: ColliderLayer.CL_NONE, invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
+      src: mobileModel(src), visibleMeshesCollisionMask: ColliderLayer.CL_NONE, invisibleMeshesCollisionMask: ColliderLayer.CL_NONE
     })
     VisibilityComponent.create(entity, { visible: false })
     if (tintedFadeAssets.has(src)) {
@@ -89,13 +97,13 @@ export function setupArenaCameraOcclusion(resultFocus: () => Vector3 | undefined
 
   function prepareGhosts() {
     for (const [obstacle, model] of engine.getEntitiesWith(GltfContainer)) {
-      if (propFades.has(model.src)) {
+      if (props.has(model.src)) {
         // Include the rendered shape even when the prop has a separate physics collider.
         GltfContainer.getMutable(obstacle).visibleMeshesCollisionMask =
           (model.visibleMeshesCollisionMask ?? ColliderLayer.CL_NONE) | propCameraMask
       }
-      const src = arenaObstacles.get(model.src)
-      if (!src || pools.has(src)) continue
+      const src = obstacles.get(model.src)
+      if (mobile || !src || pools.has(src)) continue
       const ghost = makeGhost(src, obstacle)
       mirrorAnimation(obstacle, ghost)
     }
@@ -109,7 +117,7 @@ export function setupArenaCameraOcclusion(resultFocus: () => Vector3 | undefined
       return
     }
     const model = GltfContainer.getOrNull(obstacle)
-    const fadedSrc = model && arenaObstacles.get(model.src)
+    const fadedSrc = model && obstacles.get(model.src)
     if (!fadedSrc) return
     const prior = VisibilityComponent.getOrNull(obstacle)
     if (prior?.visible === false) return
@@ -155,8 +163,8 @@ export function setupArenaCameraOcclusion(resultFocus: () => Vector3 | undefined
     if (!prepared) prepareGhosts()
     // Keep the animated door copy warm and on the same Open/Close state, even while it is hidden.
     for (const [obstacle, model] of engine.getEntitiesWith(GltfContainer, Animator)) {
-      const src = arenaObstacles.get(model.src)
-      const ghost = src && pools.get(src)?.[0]
+      const src = obstacles.get(model.src)
+      const ghost = mobile ? occluders.get(obstacle)?.ghost : src ? pools.get(src)?.[0] : undefined
       if (ghost) mirrorAnimation(obstacle, ghost)
     }
 
@@ -181,7 +189,7 @@ export function setupArenaCameraOcclusion(resultFocus: () => Vector3 | undefined
     updateOccluders(true)
 
     if (clock < sampleAt) return
-    sampleAt = clock + sampleInterval
+    sampleAt = clock + (mobile ? mobileSampleInterval : sampleInterval)
     sentSample++
     for (let i = 0; i < raycasters.length; i++) {
       const entity = raycasters[i]

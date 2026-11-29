@@ -295,15 +295,30 @@ export class WardenMotion {
     })
   }
 
-  private read(offset: number, size: number, secondsAhead = 0) {
+  private renderedMotion(renderer: string | undefined, fallback: string) {
+    // The body renderer uses the stance clips. The combat simulation also samples
+    // clearance and firing-angle variants for aiming and collision.
+    const clip = renderer?.replace(/__[a-z]+_L__[a-z]+_R$/, this.poseVariant()).replace('_Repeat', '')
+    return clip && motion[clip] ? clip : fallback
+  }
+
+  private read(offset: number, size: number, secondsAhead = 0, rendered = false) {
     const elapsed = this.elapsed + secondsAhead * this.speed
-    const pose = this.sample(this.clip, elapsed, this.duration, offset, size)
+    const clip = rendered ? this.renderedMotion(this.renderer, this.clip) : this.clip
+    const pose = this.sample(clip, elapsed, rendered ? motion[clip][0] : this.duration, offset, size)
     const blend = this.blend
     if (!blend) return pose
-    const previous = this.sample(blend.clip, blend.elapsed, blend.duration, offset, size)
+    const previousClip = rendered ? this.renderedMotion(blend.renderer, blend.clip) : blend.clip
+    const previous = this.sample(previousClip, blend.elapsed,
+      rendered ? motion[previousClip][0] : blend.duration, offset, size)
     const weight = this.blendWeight()
     const flip = size === 7 && pose.slice(3).reduce((dot, value, i) => dot + value * previous[i + 3], 0) < 0
     return pose.map((value, i) => previous[i] * (1 - weight) + (flip && i >= 3 ? -value : value) * weight)
+  }
+
+  protected armorSocketTransform(side: Side) {
+    const [x, y, z, qx, qy, qz, qw] = this.read(side === 'L' ? 0 : 7, 7, 0, true)
+    return { position: point(x, y, z), rotation: Quaternion.normalize(Quaternion.create(qx, qy, qz, qw)) }
   }
 
   private world(p: Point) {
