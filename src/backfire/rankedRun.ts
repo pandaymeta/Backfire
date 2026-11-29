@@ -3,7 +3,7 @@ import { Battle, BattleEffects } from './battle'
 import type { Hover } from './aim'
 import type { FieldSprite } from './fx'
 import { hasCompletedTutorial, speedBoostScale, type Profile, type Rewards } from './progression'
-import { center, distanceXZ, isBossMode, kinds, playerDash, playerRunSpeed, point, Point, raySphere, spawn, type BossMode } from './rules'
+import { arenaFloorY, center, distanceXZ, isBossMode, kinds, playerDash, playerRunSpeed, point, Point, raySphere, spawn, type BossMode } from './rules'
 import type { ClientMessage, Effect, GroundEffect, ServerMessage, Snapshot } from './wire'
 import { WardenMotion } from './wardenMotion'
 import type { RankedProgressStore } from './rankedStore'
@@ -256,7 +256,7 @@ export class RankedRun {
 
   private canAcceptPosition(next: Point) {
     return validPoint(next) && !this.modal && this.battle.playerFreezeRemaining === 0 &&
-      next.y >= center.y - 0.5 && next.y <= center.y + 3.4 && distanceXZ(next, center) <= 31.5
+      next.y >= arenaFloorY - 0.05 && next.y <= center.y + 3.4 && distanceXZ(next, center) <= 31.5
   }
 
   private move(next: Point, reconcile = false) {
@@ -285,17 +285,23 @@ export class RankedRun {
   private checkTarget(player: Point, range: number, target: TargetSample | undefined): Hover | undefined {
     if (!target || this.sampleTime() - target.when > 280 || distanceXZ(player, center) > 26.5) return
     const { at, camera } = target
-    if (Vector3.distance(player, camera) > 80 || camera.y < center.y ||
+    if (Vector3.distance(player, camera) > 80 || camera.y < arenaFloorY ||
       distanceXZ(player, at) > range + 0.45 || distanceXZ(at, center) > 26.5) return
     const ray = Vector3.normalize(Vector3.subtract(at, camera))
     const volumes = this.warden.hitVolumes()
-    const hit = Math.min(...volumes.map(volume => raySphere(camera, ray, volume.center, volume.radius + 0.4)))
-    if (!Number.isFinite(hit) || Math.abs(hit - Vector3.distance(camera, at)) > 1.7) return
-    const verified = Vector3.add(camera, Vector3.scale(ray, hit))
-    const from = point(player.x, player.y + 0.88, player.z)
-    // Both endpoints stay in the arena interior. All shot-blocking gates and fences are on its perimeter.
-    if (verified.y < center.y + 0.06 || distanceXZ(verified, center) > 26.5 || distanceXZ(player, verified) > range + 0.45) return
-    return { at, source: from, status: 'ready' }
+    const aimDepth = Vector3.distance(camera, at)
+    const firstHit = (padding: number) =>
+      Math.min(...volumes.map(volume => raySphere(camera, ray, volume.center, volume.radius + padding)))
+    const withinShot = (hit: number, tolerance: number) => {
+      if (!Number.isFinite(hit) || Math.abs(hit - aimDepth) > tolerance) return false
+      const verified = Vector3.add(camera, Vector3.scale(ray, hit))
+      // Both endpoints stay in the arena interior, inside the gates and fences.
+      return verified.y >= arenaFloorY + 0.06 && distanceXZ(verified, center) <= 26.5 &&
+        distanceXZ(player, verified) <= range + 0.45
+    }
+    // Padding can pull a nearby limb in front of the surface the reticle actually hit.
+    if (!withinShot(firstHit(0.4), 1.7) && !withinShot(firstHit(0), 0.45)) return
+    return { at, source: point(player.x, player.y + 0.88, player.z), status: 'ready' }
   }
 
   private async save() {

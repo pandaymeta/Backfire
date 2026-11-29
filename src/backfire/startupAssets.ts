@@ -6,7 +6,7 @@ import { playerWeaponAssets } from '../playerWeapons'
 import { arenaAudioAssets } from './audio'
 import { cryoAtlasPath, cryoWashPath } from './cryo'
 import { pickupModelAssets } from './pickupVisual'
-import { hudImagePaths } from './hudAssets'
+import { hudImagePaths, victoryStarTexturePath } from './hudAssets'
 import { groundWarningImages, healthHeartImages } from './fx'
 import { wardenArmorAssets, wardenTextureAssets } from './warden'
 
@@ -49,8 +49,6 @@ export class StartupAssets {
   private elapsed = 0
   private nextModelCheck = 0
   imageReady(path: string) { return !this.pendingImages.has(imageKey(path)) }
-
-  get retryingImages() { return this.attempts > 1 && this.pendingImages.size > 0 }
 
   get done() { return this.arenaDone && (this.pendingImages.size === 0 || this.elapsed >= maxAssetWait) }
 
@@ -97,7 +95,8 @@ export class StartupAssets {
 
   private start() {
     const assets = new Set([
-      ...wardenArmorAssets, ...wardenTextureAssets, ...playerWeaponAssets, ...pickupModelAssets, ...combatAssets, ...arenaAudioAssets
+      ...wardenArmorAssets, ...wardenTextureAssets, ...playerWeaponAssets, ...pickupModelAssets, ...combatAssets, ...arenaAudioAssets,
+      victoryStarTexturePath
     ])
     const runningModels = new Set<string>()
     for (const [entity, model] of engine.getEntitiesWith(GltfContainer)) {

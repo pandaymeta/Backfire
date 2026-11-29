@@ -1,6 +1,6 @@
 import { ColliderLayer, engine, Entity, GltfContainer, GltfNodeModifiers, Material, MaterialTransparencyMode, MeshRenderer, Transform, VisibilityComponent } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { center, clamp01, cryoFreezeSeconds, distanceXZ, point, Point, projectilePoint, Side } from './rules'
+import { arenaFloorY, clamp01, cryoFreezeSeconds, distanceXZ, point, Point, projectilePoint, Side } from './rules'
 
 import type { WardenMotion, WreckageSite } from './wardenMotion'
 
@@ -328,7 +328,7 @@ export class CryoFX {
       }
       const tr = Transform.getMutable(splash.entity)
       // Lay floor splashes just above the arena so the lower drops stay visible.
-      const atFloor = splash.at.y <= center.y + 0.25
+      const atFloor = splash.at.y <= arenaFloorY + 0.25
       const height = atFloor && !splash.area ? splash.size * floorStretch : splash.size
       const towardCamera = Vector3.normalize(Vector3.subtract(camera, splash.at))
       const contact = Vector3.add(splash.at, atFloor ? point(0, 0.10, 0) : Vector3.scale(towardCamera, 0.32))

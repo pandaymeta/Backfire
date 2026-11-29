@@ -1,4 +1,4 @@
-import { center, flameTickCount, kinds, playerHeartCount, point, type BossMode, Weapon, weapons } from './rules'
+import { arenaFloorY, center, flameTickCount, kinds, playerHeartCount, point, type BossMode, Weapon, weapons } from './rules'
 
 export type Levels = Record<Weapon, number>
 export const bossStarMultipliers = { normal: 1, hard: 2, extreme: 3 } as const satisfies Record<BossMode, number>
@@ -104,7 +104,7 @@ export const pickupBossGateLimitZ = center.z + 18.75
 export function pickupFloorPoint(turn: number, area: number, height: number) {
   const angle = turn * Math.PI * 2
   const radius = Math.sqrt(area) * pickupFloorRadius
-  return point(center.x + Math.sin(angle) * radius, center.y + height, center.z + Math.cos(angle) * radius)
+  return point(center.x + Math.sin(angle) * radius, arenaFloorY + height, center.z + Math.cos(angle) * radius)
 }
 
 export function purchaseUpgrade(profile: Profile, weapon: Weapon, expectedLevel: number): Profile | undefined {

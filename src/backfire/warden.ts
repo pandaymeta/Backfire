@@ -3,7 +3,7 @@ import {
   LoadingState, Material, MaterialTransparencyMode, Transform, VisibilityComponent, type PBGltfNodeModifiers
 } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { WardenMotion, type HitPulseTint, type WeakPointPart } from './wardenMotion'
+import { redBodyPulse, WardenMotion, wardenStandingY, type HitPulseTint, type WeakPointPart } from './wardenMotion'
 import { clamp01, type Side, type Weapon } from './rules'
 
 const model = 'assets/Models/ArmoryBoss/Encounter/WardenCombat.glb'
@@ -55,8 +55,11 @@ const armorPaint = {
   tesla: makePaintMaps('tesla')
 } satisfies Record<Weapon, typeof bodyPaint>
 const hitMaterialSteps = 8
+const weakPointPulseSteps = 7
+const weakPointPulseSeconds = 1.2
 const pulseColors = {
   damage: Color3.create(1, 0.08, 0.03),
+  [redBodyPulse]: Color3.create(1, 0.035, 0.01),
   ice: Color3.create(0.06, 0.48, 1),
   volt: Color3.White()
 } satisfies Record<HitPulseTint, Color3>
@@ -66,16 +69,16 @@ type WeakPointMaterial = { entity: Entity; path: string; weapon?: Weapon; level:
 
 function weakPointModifier({ path, weapon, level }: WeakPointMaterial): PBGltfNodeModifiers['modifiers'][number] {
   const paint = weapon ? armorPaint[weapon] : bodyPaint
-  const pulse = level / 7
+  const pulse = level / weakPointPulseSteps
+  const paintWeight = 1 - pulse
   return {
     path,
     material: { material: { $case: 'pbr', pbr: {
       texture: paint.texture,
       bumpTexture: paint.bumpTexture,
-      emissiveTexture: paint.texture,
-      albedoColor: Color4.create(1 - pulse * 0.8, 0.16 - pulse * 0.15, 0.19 - pulse * 0.175, 1),
-      emissiveColor: Color3.create(1, 0, 0.012),
-      emissiveIntensity: 0.12 + 1.58 * pulse,
+      albedoColor: Color4.create(paintWeight, paintWeight, paintWeight, 1),
+      emissiveColor: Color3.Red(),
+      emissiveIntensity: pulse,
       transparencyMode: MaterialTransparencyMode.MTM_OPAQUE,
       metallic: 0,
       roughness: 0.72,
@@ -93,7 +96,7 @@ export class Warden extends WardenMotion {
 
   constructor(readonly root: Entity, private readonly body: Entity) {
     const transform = Transform.get(root)
-    super(transform.position.y, transform.scale.x)
+    super(wardenStandingY, transform.scale.x)
     if (GltfContainer.getOrNull(body)?.src !== model) {
       GltfContainer.createOrReplace(body, {
         src: model,
@@ -151,9 +154,10 @@ export class Warden extends WardenMotion {
   }
 
   showWeakPoint(part: WeakPointPart | undefined, time: number, remaining: number) {
+    const wave = part && remaining > 0 ? (1 + Math.cos(time * 2 * Math.PI / weakPointPulseSeconds)) / 2 : 0
+    const level = Math.round(wave ** 2 * weakPointPulseSteps)
     let next: WeakPointMaterial | undefined
-    if (part && remaining > 0) {
-      const level = Math.round((0.5 + 0.5 * Math.cos(time * Math.PI * 2 / 0.76)) * 7)
+    if (part && level > 0) {
       if (part === 'leftForearm' || part === 'rightForearm') {
         const { entity, weapon } = this.armor[part === 'leftForearm' ? 'L' : 'R']
         if (weapon) next = { entity, weapon, path: '', level }
@@ -162,6 +166,8 @@ export class Warden extends WardenMotion {
     const previous = this.weakPointMaterial
     if (previous?.entity === next?.entity && previous?.path === next?.path && previous?.level === next?.level) return
     this.weakPointMaterial = next
+    // Keep tracking the pulse so it can resume at its current phase when the impact fades.
+    if (this.hitPulseLevel > 0) return
     for (const side of sides) {
       const slot = this.armor[side]
       if (slot.entity === previous?.entity || slot.entity === next?.entity) this.updateArmorMaterial(slot)
@@ -174,11 +180,15 @@ export class Warden extends WardenMotion {
     const tint = this.hitPulseTint
     // The neutral mask preserves painted seams without multiplying yellow paint into the flash's hue.
     const diffuse = 1 - 0.80 * strength
+    const redBody = tint === redBodyPulse && paint === bodyPaint
+    const albedoColor = redBody
+      ? Color4.create(1 - 0.20 * strength, 1 - 0.96 * strength, 1 - 0.98 * strength, 1)
+      : Color4.create(diffuse, diffuse, diffuse, 1)
     return { material: { $case: 'pbr' as const, pbr: {
       texture: paint.texture,
       bumpTexture: paint.bumpTexture,
       emissiveTexture: paint.pulseMask,
-      albedoColor: Color4.create(diffuse, diffuse, diffuse, 1),
+      albedoColor,
       emissiveColor: pulseColors[tint],
       emissiveIntensity: (tint === 'volt' ? 1.85 : 1.35) * strength ** 1.4,
       transparencyMode: MaterialTransparencyMode.MTM_OPAQUE,
@@ -191,28 +201,25 @@ export class Warden extends WardenMotion {
   private updateArmorMaterial({ entity, weapon }: ArmorSlot) {
     if (!weapon) return
     const weakPoint = this.weakPointMaterial
-    if (weakPoint?.entity === entity) {
-      GltfNodeModifiers.createOrReplace(entity, { modifiers: [weakPointModifier(weakPoint)] })
-    } else if (this.hitPulseLevel > 0) {
+    if (this.hitPulseLevel > 0) {
       GltfNodeModifiers.createOrReplace(entity, { modifiers: [{ path: '', material: this.hitMaterial(armorPaint[weapon]) }] })
+    } else if (weakPoint?.entity === entity) {
+      GltfNodeModifiers.createOrReplace(entity, { modifiers: [weakPointModifier(weakPoint)] })
     } else {
       GltfNodeModifiers.deleteFrom(entity)
     }
   }
 
   private updateBodyMaterials() {
-    const weakPoint = this.weakPointMaterial?.entity === this.body ? this.weakPointMaterial : undefined
-    const modifiers: PBGltfNodeModifiers['modifiers'] = []
+    const weakPoint = this.weakPointMaterial
     if (this.hitPulseLevel > 0) {
       const material = this.hitMaterial(bodyPaint)
-      // The weak point takes priority on the selected chassis mesh.
-      for (const path of bodyMeshPaths) {
-        if (path !== weakPoint?.path) modifiers.push({ path, material })
-      }
+      GltfNodeModifiers.createOrReplace(this.body, { modifiers: bodyMeshPaths.map(path => ({ path, material })) })
+    } else if (weakPoint?.entity === this.body) {
+      GltfNodeModifiers.createOrReplace(this.body, { modifiers: [weakPointModifier(weakPoint)] })
+    } else {
+      GltfNodeModifiers.deleteFrom(this.body)
     }
-    if (weakPoint) modifiers.push(weakPointModifier(weakPoint))
-    if (modifiers.length) GltfNodeModifiers.createOrReplace(this.body, { modifiers })
-    else GltfNodeModifiers.deleteFrom(this.body)
   }
 
   loaded() {

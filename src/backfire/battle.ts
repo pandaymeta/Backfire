@@ -7,7 +7,7 @@ import {
   ground, isFight, isSelection, Phase, phaseStage, playerDash, playerHeartCount, playerKnockback, playerKnockdownSeconds, point, Point, raySphere, Side, spawn, Stage, wardenMaxHp, wardenPhaseFloor, WardenTravel, wardenTravel, Weapon, weapons, withinArena
 } from './rules'
 import { MissileFlight, missilePoint, salvoContact, salvoDuration, salvoInterval, salvoLanes, salvoTargets } from './rockets'
-import { WardenMotion, weakPointParts, type HitPulseTint, type WeakPointPart } from './wardenMotion'
+import { redBodyPulse, WardenMotion, weakPointParts, type HitPulseTint, type WeakPointPart } from './wardenMotion'
 import { bossStats, CoinPickup, coinRespawnSeconds, damage, Levels, pickupBossGateLimitZ, pickupFloorPoint, pickupFloorRadius, playerStats, PowerUpKind, PowerUpPickup, Rewards, roundRewards, speedBoostSeconds, speedRespawnSeconds, VialPickup } from './progression'
 
 export type BattleEffects = Pick<FX, 'acquireWarning' | 'recycleWarning' | 'clear' | 'stopCast' | 'ground' | 'sound' | 'sparks' | 'voltStrike' | 'flameJet' | 'igniteWarden' | 'cryoLaunch' | 'cryoImpact' | 'missileLaunch' | 'missileImpact' | 'playerHit'>
@@ -57,11 +57,8 @@ const wardenPacing = {
   2: { pace: 1.25, approach: 5.4, firstAttack: 1.45, firstWindup: 1.44, windup: 0.93, cooldown: 0.82, recovery: 0.72 },
   3: { pace: 1.52, approach: 4.9, firstAttack: 1, firstWindup: 1.2, windup: 0.76, cooldown: 0.66, recovery: 0.30 }
 } as const
-const wardenDifficulty = {
-  normal: { cooldownScale: 1, heartsPerHit: 1 },
-  hard: { cooldownScale: 0.8, heartsPerHit: 1.5 },
-  extreme: { cooldownScale: 0.65, heartsPerHit: 2 }
-} as const satisfies Record<BossMode, { cooldownScale: number; heartsPerHit: number }>
+const wardenCooldownScale = { normal: 1, hard: 0.8, extreme: 0.65 } as const satisfies Record<BossMode, number>
+const wardenHeartsPerHit = 1
 
 type Job = { when: number; fn: () => void; cast?: number }
 const wardenIronAccents = {
@@ -436,9 +433,10 @@ export class Battle {
       const action = this.deathCount % 2 ? 'Death' : 'Death_Forward_Collapse'
       const warden = this.warden!
       const duration = warden.play(action)
-      const floorContact = action === 'Death' ? 0.30 : 0.38
+      // Ground contact frames from the two 24 fps collapse clips.
+      const floorContact = (action === 'Death' ? 58 : 68) / 24
       this.later(duration * 0.08, () => this.fx.sound('warden-break', warden.chest, 0.80, true, undefined, 0.86))
-      this.later(duration * floorContact, () => this.fx.sound('warden-collapse', ground(warden.chest), 0.95, true))
+      this.later(floorContact, () => this.fx.sound('warden-collapse', ground(warden.chest), 0.95, true))
       this.later(duration, () => this.revealResult())
     } else {
       this.warden!.play('Idle', 1, true)
@@ -510,7 +508,7 @@ export class Battle {
   }
 
   private updatePowerUp() {
-    const lethalNextHit = this.hearts <= wardenDifficulty[this.mode].heartsPerHit
+    const lethalNextHit = this.hearts <= wardenHeartsPerHit
     if (lethalNextHit && !this.repairClaimed) this.repairPickup ??= this.findPowerUpSpot('heart')
     if (this.repairPickup) this.powerUp = this.repairPickup
     else if (this.combatSeconds >= this.nextSpeedAt && this.powerUp?.kind !== 'speed') {
@@ -815,7 +813,8 @@ export class Battle {
     if (Vector3.distanceSquared(at, volume.center) <= (volume.radius + 0.4 + 1e-6) ** 2) return weakPoint
   }
 
-  private damageBoss(damage: number, at: Point, { weapon, playReaction = true, pose = 'Got_Hit', tint = 'damage',
+  private damageBoss(damage: number, at: Point, { weapon, playReaction = true, pose = 'Got_Hit',
+    tint = weapon === 'flame' || weapon === 'rocket' ? redBodyPulse : 'damage',
     direct = true, reactionGain = 1, tutorialShot, ultimateHit }: BossHit = {}) {
     if (!this.combat || damage <= 0) return
     if (direct && tutorialShot !== 'opening' && this.weakPointAt(at)) {
@@ -833,13 +832,13 @@ export class Battle {
     // A guided normal shot may still be in flight when the ultimate is fired.
     const canDamage = !this.tutorialStep && !tutorialShot
     if (canDamage) this.hp = Math.max(floor, this.hp - damage)
-    this.pulseUntil = this.now + 0.28
+    this.pulseUntil = this.now + (tint === redBodyPulse ? 0.36 : 0.28)
     this.pulseTint = tint
     this.warden!.hitPulse(1, tint)
     const impactTint = tint === 'volt' ? weapons.tesla.tint : tint === 'ice' ? weapons.ice.tint : [1, 0.16, 0.08] as const
     this.fx.sparks(at, impactTint, 3, 0.42, 0.82, 0.20)
     if (canDamage && this.hp === floor) {
-      if (stage === 3) this.finish(true, 'Iron Warden defeated', weapon ?? this.loadout?.player)
+      if (stage === 3) this.finish(true, 'Iron Boss defeated', weapon ?? this.loadout?.player)
       else this.reforge(stage === 1 ? 2 : 3)
       return
     }
@@ -880,7 +879,7 @@ export class Battle {
 
   private damagePlayer(weapon: Weapon, freezing = false) {
     if (this.now < this.protectUntil) return false
-    this.hearts = Math.max(0, this.hearts - wardenDifficulty[this.mode].heartsPerHit)
+    this.hearts = Math.max(0, this.hearts - wardenHeartsPerHit)
     this.hits++
     this.protectUntil = this.now + 1.5
     const defeated = this.hearts === 0
@@ -930,7 +929,8 @@ export class Battle {
         if (!warningVisible) this.recycleWarning(h)
         else {
           const pulse = 0.5 + 0.5 * Math.cos(2 * Math.PI * this.now / groundWarningPulseSeconds)
-          const opacity = live ? 0.55 + 0.41 * pulse : 0.32 + 0.62 * pulse
+          const minimumOpacity = live ? 0.55 : 0.32
+          const opacity = minimumOpacity + (1 - minimumOpacity) * pulse
           this.fx.ground(h.sprite, shape, groundWarningTint, opacity)
         }
       }
@@ -1022,7 +1022,7 @@ export class Battle {
   private cast(side: Side, type: Weapon, target: Point) {
     const warden = this.warden!
     const pacing = wardenPacing[this.stage]
-    const { cooldownScale } = wardenDifficulty[this.mode]
+    const cooldownScale = wardenCooldownScale[this.mode]
     const windup = this.firstStrike ? pacing.firstWindup : pacing.windup
     warden.face(target, 0.18, 12)
     const origin = warden.socket(side)

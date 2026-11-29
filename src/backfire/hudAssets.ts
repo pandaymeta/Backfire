@@ -3,6 +3,8 @@ import { tutorialTrailTexture } from './tutorialTrail'
 
 const backfire = 'assets/Backfire/'
 
+export const victoryStarTexturePath = backfire + 'Hud/victory-star-gradient.png'
+
 export const hudImages = {
   logo: backfire + 'Hud/backfire-logo.png',
   loadingBar: backfire + 'Hud/loading-bar.png',

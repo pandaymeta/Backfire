@@ -3,7 +3,7 @@ import {
   GltfNodeModifiers, Material, MaterialTransparencyMode, MeshRenderer, TextAlignMode, TextShape, Transform, VisibilityComponent
 } from '@dcl/sdk/ecs'
 import { Color3, Color4, Quaternion, Vector3 } from '@dcl/sdk/math'
-import { center as arenaCenter, clamp01, distanceXZ, ground, playerHeartCount, point, Point, Shape, Side, wardenHeartCount, type Weapon } from './rules'
+import { arenaFloorY, clamp01, distanceXZ, ground, playerHeartCount, point, Point, Shape, Side, wardenHeartCount, type Weapon } from './rules'
 
 import { audioCueUrl, isAttackWarning } from './audio'
 import { VoltFX } from './volt'
@@ -11,12 +11,13 @@ import { FlameFX } from './flame'
 import { CryoFX, CryoFlight, CryoImpact } from './cryo'
 import type { WardenMotion } from './wardenMotion'
 import { MissileFlight, missilePoint, salvoContact } from './rockets'
+import { warningProjection } from './warningProjection'
 
 type FlyingMissile = { id: number; entity: Entity; flight: MissileFlight; scale: number; age: number; nextPuff: number; cast?: number }
 type Tint = readonly number[]
 const heartArt = ['health-heart-empty', 'health-heart-half', 'health-heart-full'] as const
 const groundWarningArt = {
-  disk: 'disk', ring: 'ring', cone: 'cone', line: 'rectangle'
+  disk: 'warning-disk', ring: 'ring', cone: 'warning-cone', line: 'rectangle'
 } as const satisfies Record<Shape['kind'], string>
 type GroundWarningArt = (typeof groundWarningArt)[Shape['kind']]
 type Art = GroundWarningArt | (typeof heartArt)[number] | 'glow' | 'coin' | 'missile-smoke' | 'missile-fire' | 'missile-blast'
@@ -234,19 +235,20 @@ export class FX {
     this.spareWarnings[sprite.kind].push(sprite)
   }
 
-  private drawWarningMark(sprite: FieldSprite, at: Point, size: number, tint: Tint, alpha: number) {
+  private drawWarningMark(sprite: FieldSprite, position: Point, rotation: Quaternion, size: number, tint: Tint, alpha: number) {
     const mark = this.warningMarks.get(sprite.entity)!
-    const position = point(at.x, at.y + 0.025, at.z)
     const transform = Transform.get(mark)
-    if (Vector3.distanceSquared(transform.position, position) > 0.000001 || transform.scale.x !== size) {
+    if (Vector3.distanceSquared(transform.position, position) > 0.000001 || transform.scale.x !== size ||
+      Quaternion.angle(transform.rotation, rotation) > 0.01) {
       const mutable = Transform.getMutable(mark)
       mutable.position = position
+      mutable.rotation = rotation
       mutable.scale = Vector3.create(size, size, size)
     }
 
     // Keep the glyph close to the red edge and distinct from the fill.
     const color = Color4.create(
-      tint[0] * 0.96, tint[1] + (1 - tint[1]) * 0.16, tint[2], spriteOpacity(alpha) * 0.90
+      tint[0] * 0.96, tint[1] + (1 - tint[1]) * 0.16, tint[2], spriteOpacity(alpha)
     )
     const previous = TextShape.get(mark).textColor
     if (previous?.r !== color.r || previous.g !== color.g || previous.b !== color.b || previous.a !== color.a) {
@@ -257,34 +259,13 @@ export class FX {
 
   ground(sprite: FieldSprite, shape: Shape, tint: Tint, alpha: number) {
     const art = groundWarningArt[shape.kind]
-    // Lift the low end of the warning pulse while retaining the texture's soft edges.
-    const opacity = Math.cbrt(clamp01(alpha))
     if (!this.imageReady(fxImagePath(art))) {
       this.hideWarning(sprite)
       return
     }
-    if (shape.kind === 'disk' || shape.kind === 'ring') {
-      const diameter = shape.radius * 2
-      this.put(sprite, art, tint, opacity, shape.at, diameter, diameter, flat)
-      if (shape.kind === 'disk') {
-        this.drawWarningMark(sprite, shape.at, diameter * 0.61, tint, opacity)
-      } else {
-        // Mark the dangerous band. The center of a ring is safe.
-        const heading = Math.atan2(arenaCenter.z - shape.at.z, arenaCenter.x - shape.at.x)
-        const distance = (shape.radius + shape.inner) / 2
-        const at = point(shape.at.x + Math.cos(heading) * distance, shape.at.y, shape.at.z + Math.sin(heading) * distance)
-        this.drawWarningMark(sprite, at, shape.radius - shape.inner, tint, opacity)
-      }
-      return
-    }
-
-    const delta = Vector3.subtract(shape.end, shape.at)
-    const length = Vector3.length(delta)
-    const midpoint = Vector3.lerp(shape.at, shape.end, 0.5)
-    this.put(sprite, art, tint, opacity, midpoint, shape.width, length, Quaternion.lookRotation(up, delta))
-    const at = shape.kind === 'cone' ? Vector3.lerp(shape.at, shape.end, 0.65) : midpoint
-    const span = shape.kind === 'cone' ? shape.width * 0.65 : shape.width
-    this.drawWarningMark(sprite, at, Math.min(span, length) * 0.86, tint, opacity)
+    const { at, width, length, rotation, mark, markRotation, markSize } = warningProjection(shape)
+    this.put(sprite, art, tint, alpha, at, width, length, rotation)
+    this.drawWarningMark(sprite, mark, markRotation, markSize, tint, alpha)
   }
 
   beam(a: Point, b: Point, tint: Tint, width: number, duration: number, camera: Point, cast?: number) {
@@ -417,9 +398,9 @@ export class FX {
     if (!bodyImpact && ultimate && impactLane != null && impactLane !== -1) return
 
     const diameter = bodyImpact ? 5.6 : Math.max(8.6 * (ultimate ? 1.65 : 1), impactRadius * 2)
-    const base = bodyImpact ? at : point(at.x, Math.max(at.y + 0.25, arenaCenter.y + diameter * 0.22), at.z)
+    const base = bodyImpact ? at : point(at.x, Math.max(at.y + 0.25, arenaFloorY + diameter * 0.22), at.z)
     const crown = bodyImpact ? point(at.x, at.y + 0.48, at.z)
-      : point(at.x, Math.max(at.y + 1.0, arenaCenter.y + diameter * 0.46), at.z)
+      : point(at.x, Math.max(at.y + 1.0, arenaFloorY + diameter * 0.46), at.z)
     const camera = Transform.getOrNull(engine.CameraEntity)?.position
     const view = camera ? Vector3.normalize(Vector3.subtract(camera, crown)) : point(0, 0, -1)
     const front = Vector3.scale(view, bodyImpact ? 0.45 : ultimate ? 6.2 : 3.1)
@@ -472,7 +453,7 @@ export class FX {
     if (!this.wreckage) {
       const { clip, elapsed, duration } = rig.frame()
       // Both collapse clips have grounded the major pieces by this point.
-      if (!clip.startsWith('Robot_Death') || elapsed < duration * 0.52) return
+      if (!clip.startsWith('Robot_Death') || elapsed < duration * 0.78) return
       this.wreckage = { weapon, age: 0, nextPuff: 0, puffIndex: 0 }
     }
     const wreckage = this.wreckage

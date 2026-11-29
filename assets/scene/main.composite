@@ -184,27 +184,6 @@
             "parent": 627
           }
         },
-        "518": {
-          "json": {
-            "position": {
-              "x": 48,
-              "y": 84.4000015258789,
-              "z": 48
-            },
-            "scale": {
-              "x": 1,
-              "y": 1,
-              "z": 1
-            },
-            "rotation": {
-              "x": 0,
-              "y": 0,
-              "z": 0,
-              "w": 1
-            },
-            "parent": 0
-          }
-        },
         "519": {
           "json": {
             "position": {
@@ -2406,13 +2385,6 @@
             "invisibleMeshesCollisionMask": 3
           }
         },
-        "518": {
-          "json": {
-            "src": "assets/Models/Junkyard/Arena Floor Wear Decals - On Stone.glb",
-            "visibleMeshesCollisionMask": 0,
-            "invisibleMeshesCollisionMask": 0
-          }
-        },
         "519": {
           "json": {
             "src": "assets/asset-packs/shore_grass/shore_grass/shore_grass.glb",
@@ -2695,7 +2667,7 @@
         },
         "641": {
           "json": {
-            "src": "assets/Models/Junkyard/Props/floating-junkyard-island-split-textures.glb",
+            "src": "assets/Models/Junkyard/Props/floating-junkyard-island-baked-wear.glb",
             "visibleMeshesCollisionMask": 0,
             "invisibleMeshesCollisionMask": 0
           }
@@ -3211,11 +3183,6 @@
         "517": {
           "json": {
             "value": "Approach Supply Crate_5"
-          }
-        },
-        "518": {
-          "json": {
-            "value": "Arena Floor Wear Decals"
           }
         },
         "519": {
@@ -4809,7 +4776,6 @@
                   654,
                   570,
                   604,
-                  518,
                   672,
                   673,
                   674,
@@ -5267,10 +5233,6 @@
                 "children": []
               },
               {
-                "entity": 518,
-                "children": []
-              },
-              {
                 "entity": 654,
                 "children": []
               },
@@ -5391,9 +5353,6 @@
           "json": {
             "porportionalScaling": true
           }
-        },
-        "518": {
-          "json": {}
         },
         "519": {
           "json": {

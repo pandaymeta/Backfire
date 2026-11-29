@@ -1,4 +1,7 @@
-import { AvatarModifierArea, AvatarModifierType, engine, GltfContainer, GltfNodeModifiers, LightSource, PlayerIdentityData, Transform, VirtualCamera } from '@dcl/sdk/ecs'
+import {
+  AvatarModifierArea, AvatarModifierType, engine, GltfContainer, GltfNodeModifiers, InputAction, LightSource,
+  PlayerIdentityData, TouchScreenControls, Transform, VirtualCamera
+} from '@dcl/sdk/ecs'
 import { ArenaPlayerCamera } from '../assets/Scripts/ArenaPlayerCamera'
 import { setupDesertSky } from './desertSky'
 import { setupArenaCameraOcclusion } from './arenaCameraOcclusion'
@@ -53,6 +56,10 @@ function setupSoloAvatarVisibility() {
 }
 
 export function startClient() {
+  const dashButton = TouchScreenControls.getMutableOrNull(engine.RootEntity)?.touchInputs
+    .find(button => button.inputAction === InputAction.IA_SECONDARY)
+  if (dashButton) dashButton.hide = false
+
   setupDesertSky()
   setupSoloAvatarVisibility()
 

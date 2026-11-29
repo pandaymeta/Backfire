@@ -10,7 +10,7 @@ The Multiplayer Server uses separate preview storage. For existing local practic
 
 - One coin appears when combat starts. After each pickup, the next coin appears at another arena location after 10 seconds, or when combat resumes if the delay expires during Reforge. The HUD counts pickups in the current fight. A completed fight banks the pickups on victory or defeat. A brief disconnect can resume the same fight.
 - Victories award one base star per remaining heart, including a half-filled heart. Defeats award zero stars. Active combat time still breaks leaderboard ties.
-- Hard boss attacks deal 1.5 hearts of damage and have 20% shorter cooldown and recovery times. Extreme boss attacks deal 2 hearts of damage and have 35% shorter cooldown and recovery times.
+- Boss attacks deal one heart of damage on all difficulties. Cooldown and recovery times are 20% shorter on Hard and 35% shorter on Extreme.
 - The leaderboard ranks lifetime stars, then the highest star tier earned and the fastest win within that tier. Stars remain on the account when coins are spent.
 - The server saves each result under its unique round ID so a write retry credits the result once. The trophy screen fetches the top 100, shows ten ranks per page, and displays your rank.
 

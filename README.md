@@ -1,6 +1,6 @@
 # BACKFIRE
 
-BACKFIRE is a single-player Decentraland boss fight by Entenium (Reyjhon Entenia) for GAME OVER 2026. Pick a weapon and face the Iron Warden through three rounds. The Warden equips the weapons you leave behind.
+BACKFIRE is a single-player Decentraland boss fight by Entenium for GAME OVER 2026. Pick a weapon and face the Iron Boss through three rounds. The Iron Boss equips the weapons you leave behind.
 
 [Play BACKFIRE in Decentraland](https://play.decentraland.org/?realm=backfire.dcl.eth)
 

@@ -1,6 +1,6 @@
 # Asset credits and notices
 
-The MIT license covers the original BACKFIRE source code and its documentation. Original BACKFIRE artwork, logos, models, animations, textures, audio, and thumbnails are © 2026 Reyjhon Entenia (Entenium), all rights reserved. Third-party material follows the applicable upstream license.
+The MIT license covers the original BACKFIRE source code and its documentation. Original BACKFIRE artwork, logos, models, animations, textures, audio, and thumbnails are © 2026 Entenium, all rights reserved. Third-party material follows the applicable upstream license.
 
 - Montserrat is distributed under the SIL Open Font License 1.1. The bundled font variant uses the accompanying copyright and license notice. [Montserrat license](assets/Backfire/Fonts/Montserrat-OFL.txt)
 - The UI click, card hover, and engine sounds use Kenney's UI Audio, Casino Audio, and Sci-fi Sounds packs under CC0 1.0. The project includes edited versions of some clips. [Kenney licensing](https://kenney.nl/support)

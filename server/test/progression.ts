@@ -8,10 +8,10 @@ import { PGlite } from '@electric-sql/pglite'
 import { Battle, BattleEffects } from '../../src/backfire/battle'
 import type { Hover } from '../../src/backfire/aim'
 import { awardedStars, bossStats, coinRespawnSeconds, hasCompletedTutorial, newProfile, pickupFloorPoint, playerStats, purchaseUpgrade, roundRewards, speedBoostSeconds, speedRespawnSeconds, statRailSegments, upgradeCosts } from '../../src/backfire/progression'
-import { aimGuideVisible, center, contains, cryoFreezeSeconds, distanceXZ, flameBurnSeconds, flameHitFlareSeconds, flameTickCount, ground, groundAimPoint, kinds, playerKnockback, playerKnockdownSeconds, point, projectilePoint, raySphere, spawn, Stage, wardenHeartCount, wardenHeartHalves, wardenMaxHp, Weapon, weapons } from '../../src/backfire/rules'
+import { aimGuideVisible, arenaFloorY, center, contains, cryoFreezeSeconds, distanceXZ, flameBurnSeconds, flameHitFlareSeconds, flameTickCount, ground, groundAimPoint, kinds, playerKnockback, playerKnockdownSeconds, point, projectilePoint, raySphere, spawn, Stage, wardenHeartCount, wardenHeartHalves, wardenMaxHp, Weapon, weapons } from '../../src/backfire/rules'
 import { basicFields } from '../../src/backfire/patterns'
 import { MissileFlight, missilePoint, salvoTargets } from '../../src/backfire/rockets'
-import { WardenMotion, weakPointParts } from '../../src/backfire/wardenMotion'
+import { redBodyPulse, WardenMotion, weakPointParts } from '../../src/backfire/wardenMotion'
 import { encodeSoloTape, SoloRun, type SoloTape, type SoloTicket, verifySoloRun, verifySoloTutorial } from '../../src/backfire/soloRun'
 import { authenticate } from '../src/auth'
 import { RankedRun } from '../src/rankedRun'
@@ -137,7 +137,7 @@ function checkRules() {
   assert.equal(awardedStars(roundRewards(false, 2, 180_000, 2, 5, 'extreme')), 0)
   assert.deepEqual(upgradeCosts, [10, 15, 20, 25, 30])
   assert.equal(coinRespawnSeconds, 10)
-  assert.deepEqual(pickupFloorPoint(0, 0, 0.86), arenaPoint(0, 0.86, 0))
+  assert.deepEqual(pickupFloorPoint(0, 0, 0.86), point(center.x, arenaFloorY + 0.86, center.z))
   assert.equal(distanceXZ(center, pickupFloorPoint(0.25, 0.25, 0.86)), 12)
   assert.equal(distanceXZ(center, pickupFloorPoint(0.25, 1, 0.86)), 24)
   assert.notDeepEqual(pickupFloorPoint(0.25, 0.25, 0.86), pickupFloorPoint(0.75, 0.25, 0.86))
@@ -500,7 +500,8 @@ function checkBattle() {
     assert.equal(attackAnimations, animationsBefore + 1)
     assert.equal(aimGuideVisible(cooldown, b.fireCooldown), true)
     assert(b.hp < wardenMaxHp, weapon + ' should deal damage through its firing path')
-    assert.equal(b.flashTint, weapon === 'tesla' ? 'volt' : weapon === 'ice' ? 'ice' : 'damage')
+    const expectedFlash = { flame: redBodyPulse, ice: 'ice', rocket: redBodyPulse, tesla: 'volt' }
+    assert.equal(b.flashTint, expectedFlash[weapon])
     assert(cues.slice(shotCuesBefore).some(cue => cue.name === 'warden-hit-crack' && cue.global))
     assert.deepEqual(cues.slice(shotCuesBefore).filter(cue => cue.name.startsWith('impact-')), [
       { name: 'impact-' + weapon, global: true, pitch: undefined }
@@ -520,6 +521,7 @@ function checkBattle() {
     const first = flameSamples.length, burnCount = burns.length, hp = b.hp
     const firstCue = cues.length
     run.fire('flame', flameShot)
+    assert.equal(b.flashTint, redBodyPulse)
     run.fire('flame', flameShot)
     advance(1.4)
     const hitFlares = Array(flameTickCount(ultimate)).fill(flameHitFlareSeconds)
@@ -1036,7 +1038,8 @@ function checkBattle() {
     assert.deepEqual(stand.socket(side, true), release)
   }
 
-  // Ground warnings pulse and clear as each weapon's strike ends.
+  // Ground warnings reach full opacity, pulse, and clear as each weapon's strike ends.
+  const warningPulseSeconds = 0.62
   const opacities = new Set<number>()
   const warnings = new Set<unknown>()
   fx.ground = (sprite, _shape, tint, alpha) => {
@@ -1053,8 +1056,11 @@ function checkBattle() {
     run.player = point(center.x + 60, spawn.y, center.z)
     run.protectUntil = 0
     stand.receive(weapon, weapon === 'ice' ? 'rocket' : 'ice')
+    b.now = Math.ceil(b.now / warningPulseSeconds) * warningPulseSeconds
     run.cast('L', weapon, bossTarget)
     opacities.clear()
+    run.updateHazards()
+    assert(opacities.has(1), weapon + ' warning must reach full opacity')
     for (let i = 0; i < 5; i++) {
       b.now += 0.07
       run.updateHazards()
@@ -1095,8 +1101,7 @@ function checkBattle() {
   run.cast('L', 'ice', stand.chest)
   advance(4)
   assert.equal(b.weakPoint, undefined)
-  assert.deepEqual(weakPointParts, ['torso', 'head', 'leftShoulder', 'rightShoulder',
-    'leftShin', 'rightShin', 'leftForearm', 'rightForearm'])
+  assert.deepEqual(weakPointParts, ['torso', 'head', 'leftShoulder', 'rightShoulder', 'leftForearm', 'rightForearm'])
   const random = Math.random
   for (const [index, part] of weakPointParts.entries()) {
     run.clearAttacks()
@@ -1133,7 +1138,7 @@ function checkBattle() {
     b.hp = wardenMaxHp
     b.loadout = { player: weapon, L: 'ice', R: 'rocket' }
     run.beginFight(1)
-    const part = weapon === 'rocket' ? 'leftShin' : 'torso'
+    const part = weapon === 'rocket' ? 'leftForearm' : 'torso'
     run.exposedWeakPoint = { part, until: b.now + 10 }
     run.chargedWeapon = weapon
     streamTarget = { status: 'ready', at: stand.weakPointHitVolume(part).center, source: spawn }
@@ -1217,8 +1222,8 @@ function checkBattle() {
   assert.equal(b.playerFreezeRemaining, 0)
   assert.equal(b.playerRecoveryRemaining, 0)
 
-  for (const [mode, maxHp, stars, cooldownScale, heartsPerHit] of [
-    ['hard', 240, 2, 0.8, 1.5], ['extreme', 360, 3, 0.65, 2], ['normal', 120, 1, 1, 1]
+  for (const [mode, maxHp, stars, cooldownScale] of [
+    ['hard', 240, 2, 0.8], ['extreme', 360, 3, 0.65], ['normal', 120, 1, 1]
   ] as const) {
     b.rematch(mode)
     assert.equal(b.bossMode, mode)
@@ -1240,14 +1245,16 @@ function checkBattle() {
     run.beginFight(1)
     advance(1.55)
     assert.equal(run.damagePlayer('rocket'), true)
-    assert.equal(b.hearts, 3 - heartsPerHit)
-    if (mode !== 'normal') {
-      advance(0.05)
-      const repair = b.powerUp
-      assert(repair?.kind === 'heart', mode + ' repair appears when one more hit would defeat the player')
-      advance(0.05, repair.at)
-      assert.equal(b.hearts, 4 - heartsPerHit)
-    }
+    assert.equal(b.hearts, 2)
+    advance(1.55)
+    assert.notEqual(b.powerUp?.kind, 'heart', mode + ' repair waits until the player has one heart')
+    assert.equal(run.damagePlayer('flame'), true)
+    assert.equal(b.hearts, 1)
+    advance(0.05)
+    const repair = b.powerUp
+    assert(repair?.kind === 'heart', mode + ' repair appears when one more hit would defeat the player')
+    advance(0.05, repair.at)
+    assert.equal(b.hearts, 2)
     run.damageBoss(maxHp, stand.chest)
     assert.equal(b.phase, 'REFORGE')
     assert.equal(b.hp, maxHp * 2 / 3)
@@ -1529,7 +1536,7 @@ function checkRankedPosition(repository: Repository, observed: boolean) {
   assert(battle.combat)
   assert.equal(battle.loadout?.player, 'flame')
 
-  const player = arenaPoint(0, 0.1, -5)
+  const player = ground(arenaPoint(0, 0, -5))
   const camera = arenaPoint(0, 27, -29)
   const rig = battle.rig!
   const direction = Vector3.normalize(Vector3.subtract(rig.chest, camera))
@@ -1567,10 +1574,21 @@ function checkRankedPosition(repository: Repository, observed: boolean) {
     }
     assert.deepEqual(run.player, player, 'successive updates recover when no native Transform arrives')
   }
+  // A limb beside the ray becomes a much earlier hit only after adding padding.
+  const originalHitVolumes = rig.hitVolumes.bind(rig)
+  const sideways = Vector3.normalize(Vector3.cross(direction, Vector3.Up()))
+  const limbCenter = Vector3.add(
+    Vector3.add(camera, Vector3.scale(direction, hit - 4)),
+    Vector3.scale(sideways, 1.15)
+  )
+  assert.equal(raySphere(camera, direction, limbCenter, 1), Infinity)
+  assert(hit - raySphere(camera, direction, limbCenter, 1.4) > 1.7)
+  rig.hitVolumes = () => [...originalHitVolumes(), { center: limbCenter, radius: 1 }]
+
   run.nextFrame = Infinity
   messages.length = 0
   fire()
-  assert(battle.fireCooldown > 0, 'an in-range server-tracked position enables the shot')
+  assert(battle.fireCooldown > 0, 'a valid in-range hit fires even when padding catches a different limb')
   assert(messages.some(message => message.type === 'snapshot' &&
     message.frame.effects.some(effect => effect[0] === 'playerAttack')),
   'accepted shot publishes before the next periodic update')

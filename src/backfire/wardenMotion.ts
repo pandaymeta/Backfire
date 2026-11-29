@@ -1,7 +1,8 @@
 import { Quaternion, Vector3 } from '@dcl/sdk/math'
 import { motion, muzzleOffsets } from './motion'
-import { center, clamp01, distanceXZ, point, Point, Side, Weapon, withinArena } from './rules'
+import { arenaFloorY, center, clamp01, distanceXZ, point, Point, Side, Weapon, withinArena } from './rules'
 
+export const wardenStandingY = arenaFloorY + 0.025
 const trackWidth = 50
 const idle = 'Idle'
 const aimDistances = [5, 8, 12, 17, 23, 30, 39, 46] as const
@@ -23,18 +24,21 @@ export type PoseBlend = {
 const typeVariant = (type?: Weapon) => type === 'ice' || type === 'rocket'
 
 type BodyHitZone = { anchor: number; radius: number; toward?: number }
-const bodyWeakPointZones = {
+const bodyHitZones = {
   head: { anchor: 1, radius: 1.02 },
   leftShoulder: { anchor: 2, radius: 1.28 },
   rightShoulder: { anchor: 3, radius: 1.28 },
   leftShin: { anchor: 8, radius: 1.28, toward: 10 },
   rightShin: { anchor: 9, radius: 1.28, toward: 11 }
 } satisfies Record<string, BodyHitZone>
-const bodyWeakPointParts = Object.keys(bodyWeakPointZones) as (keyof typeof bodyWeakPointZones)[]
-export const weakPointParts = ['torso', ...bodyWeakPointParts, 'leftForearm', 'rightForearm'] as const
-export type WeakPointPart = typeof weakPointParts[number]
+const bodyHitParts = Object.keys(bodyHitZones) as (keyof typeof bodyHitZones)[]
+export type WeakPointPart = 'torso' | keyof typeof bodyHitZones | 'leftForearm' | 'rightForearm'
+export const weakPointParts = ['torso', 'head', 'leftShoulder', 'rightShoulder',
+  'leftForearm', 'rightForearm'] as const satisfies readonly WeakPointPart[]
 
-export type HitPulseTint = 'damage' | 'ice' | 'volt'
+export type HitPulseTint = 'damage' | 'ice' | 'volt' | 'rocket'
+// Keep the existing snapshot tag for the shared red body flash.
+export const redBodyPulse = 'rocket' satisfies HitPulseTint
 export type WreckageSite = { at: Point; size: number }
 
 export type WardenFrame = {
@@ -64,7 +68,7 @@ export class WardenMotion {
   }
 
   // The ranked simulation uses the same stone-level standing height as the authored boss.
-  constructor(height = center.y - 0.601, scale = 13.4) {
+  constructor(height = wardenStandingY, scale = 13.4) {
     this.position = point(center.x, height, center.z)
     this.scale = scale
   }
@@ -332,8 +336,8 @@ export class WardenMotion {
       { at: this.L ? this.armorHitVolume('L').center : this.anchor(4), size: 1.55 },
       { at: this.R ? this.armorHitVolume('R').center : this.anchor(5), size: 1.55 },
       { at: this.anchor(1), size: 0.95 },
-      { at: this.bodyHitVolume(bodyWeakPointZones.leftShin).center, size: 1.15 },
-      { at: this.bodyHitVolume(bodyWeakPointZones.rightShin).center, size: 1.15 }
+      { at: this.bodyHitVolume(bodyHitZones.leftShin).center, size: 1.15 },
+      { at: this.bodyHitVolume(bodyHitZones.rightShin).center, size: 1.15 }
     ]
   }
 
@@ -346,7 +350,7 @@ export class WardenMotion {
     if (part === 'leftForearm') return this.armorHitVolume('L')
     if (part === 'rightForearm') return this.armorHitVolume('R')
 
-    return this.bodyHitVolume(bodyWeakPointZones[part])
+    return this.bodyHitVolume(bodyHitZones[part])
   }
 
   private bodyHitVolume(zone: BodyHitZone) {
@@ -359,7 +363,7 @@ export class WardenMotion {
   hitVolumes() {
     const body = [
       this.weakPointHitVolume('torso'),
-      ...bodyWeakPointParts.map(part => this.weakPointHitVolume(part)),
+      ...bodyHitParts.map(part => this.weakPointHitVolume(part)),
       { center: this.anchor(4), radius: 1.16 },
       { center: this.anchor(5), radius: 1.16 },
       this.bodyHitVolume({ anchor: 6, radius: 1.14, toward: 8 }),

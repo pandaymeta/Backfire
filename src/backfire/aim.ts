@@ -14,9 +14,8 @@ export const reticleTints = {
   unavailable: [1, 1, 1]
 } as const
 const rejectedShotSeconds = 1.15
-const orbitDragPixels = 8
-const shotGraceSeconds = 0.25
-type Cursor = { x: number; y: number }
+const aimGracePixels = 8
+const shotGraceSeconds = 0.12
 export type Hover = { at: Point; source: Point; status: 'ready' | 'far' | 'blocked' | 'cooldown' }
 
 type AimTarget = Hover & { camera: Point }
@@ -28,8 +27,7 @@ export class Aim {
   private sampleIndex = 0
   private blocked = true
   private lastSample?: Point
-  private mouseDown?: Cursor & { time: number; travel: number; readyTarget?: AimTarget }
-  private pointerDelta?: Cursor
+  private shownReadyAt = -Infinity
   private rejectedShot?: { status: 'far' | 'cooldown'; until: number }
   hover?: AimTarget
   reticle?: { x: number; y: number; tint: readonly [number, number, number] }
@@ -39,7 +37,6 @@ export class Aim {
   }
 
   clear() {
-    this.mouseDown = undefined
     this.hover = undefined
     this.lastSample = undefined
     this.pending = undefined
@@ -50,6 +47,7 @@ export class Aim {
 
   hideGuide() {
     this.reticle = undefined
+    this.shownReadyAt = -Infinity
     this.rejectedShot = undefined
   }
 
@@ -116,23 +114,22 @@ export class Aim {
 
     const hover = this.hover
     const status = hover?.status
-    // A press can arrive just after the last green reticle was drawn.
-    const readyTarget = status === 'ready' ? hover :
-      previous?.status === 'ready' && previousReticle &&
-      Math.hypot(cursor.x - previousReticle.x, cursor.y - previousReticle.y) <= orbitDragPixels ? previous : undefined
-    const click = this.readClick(time, cursor, readyTarget, pointer.screenDelta)
+    const pressed = inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)
     let shot: AimTarget | undefined
-    if (click && ready) {
+    if (pressed && ready) {
       if (status === 'ready') shot = hover
-      else if (click.readyTarget && status !== 'far' && !this.blocked &&
-        time - click.time <= shotGraceSeconds && distanceXZ(player, click.readyTarget.at) <= range) {
-        shot = click.readyTarget
+      // A click can land between the displayed green reticle and the next aim sample.
+      else if (previous?.status === 'ready' && previousReticle && status !== 'far' && !this.blocked &&
+        time - this.shownReadyAt <= shotGraceSeconds &&
+        Math.hypot(cursor.x - previousReticle.x, cursor.y - previousReticle.y) <= aimGracePixels &&
+        distanceXZ(player, previous.at) <= range) {
+        shot = { ...previous, source: origin }
       }
     }
     if (this.rejectedShot && (status !== this.rejectedShot.status || time >= this.rejectedShot.until)) {
       this.rejectedShot = undefined
     }
-    if (click && !shot && (status === 'far' || status === 'cooldown')) {
+    if (pressed && !shot && (status === 'far' || status === 'cooldown')) {
       this.rejectedShot = { status, until: time + rejectedShotSeconds }
     }
 
@@ -140,24 +137,10 @@ export class Aim {
       const onTarget = hover.status === 'ready' || hover.status === 'cooldown'
       const tint = hover.status === 'ready' ? reticleTints.ready : onTarget ? reticleTints.cooldown : reticleTints.unavailable
       this.reticle = { x: cursor.x, y: cursor.y, tint }
+      if (status === 'ready') this.shownReadyAt = time
     } else this.hideGuide()
 
     return shot
-  }
-
-  private readClick(time: number, cursor: Cursor, readyTarget: AimTarget | undefined, delta?: Cursor) {
-    // PrimaryPointerInfo can retain the same delta across scene ticks.
-    const movement = delta !== this.pointerDelta && delta ? Math.hypot(delta.x, delta.y) : 0
-    this.pointerDelta = delta
-    if (inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_DOWN)) {
-      this.mouseDown = this.hover || readyTarget ? { x: cursor.x, y: cursor.y, time, travel: 0, readyTarget } : undefined
-    } else if (this.mouseDown) this.mouseDown.travel += movement
-
-    const held = this.mouseDown
-    if (!held || !inputSystem.isTriggered(InputAction.IA_POINTER, PointerEventType.PET_UP)) return
-    this.mouseDown = undefined
-    const moved = Math.max(held.travel, Math.hypot(cursor.x - held.x, cursor.y - held.y))
-    return moved <= orbitDragPixels ? held : undefined
   }
 }
 

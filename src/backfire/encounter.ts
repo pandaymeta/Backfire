@@ -4,10 +4,11 @@ import {
   PointerLock, Transform, UiCanvasInformation, type Entity
 } from '@dcl/sdk/ecs'
 import { Quaternion, Vector3 } from '@dcl/sdk/math'
+import { isMobile } from '@dcl/sdk/platform'
 import { movePlayerTo } from '~system/RestrictedActions'
 import {
   clearPlayerDefeat, clearPlayerWeapon, equipPlayerWeapon, getAimedPlayerMuzzle, getWeaponMuzzle,
-  playerDefeatReactions, playPlayerDefeat, playPlayerKnockdown, playPlayerWeaponRecoil, preparePlayerDefeat,
+  playerDefeatReactions, playerDefeatSeconds, playerIsDown, playPlayerDefeat, playPlayerKnockdown, playPlayerWeaponRecoil, preparePlayerDefeat,
   readyPlayerWeapon, setWeaponRecoil, type PlayerDefeatPlayback
 } from '../playerWeapons'
 import { Aim } from './aim'
@@ -33,19 +34,26 @@ export type PickupFlight = { x: number; y: number; when: number }
 const firingPoseSeconds = 0.8
 const aimReleaseSeconds = 0.15
 const movementPoseGrace = 0.12
-const defeatIceHoldSeconds = 18 / 30
+const defeatIceHoldSeconds = 36 / 30
 const defeatLandingShakeSeconds = 0.34
 const defeatPlaybackGraceSeconds = 0.85
+const defeatHoldLeadSeconds = 0.35
 const defeatRetrySeconds = 0.30
-const maxDefeatPoseWaitSeconds = 7
+const maxDefeatPoseWaitSeconds = 2 * playerDefeatSeconds + 2
 const resultFocusSeconds = 0.22
 const resultShotSeconds = 4.2
 const resultOrbitAngle = Math.PI / 8
 const resultOrbitSeconds = 36
 const resultOrbitRampSeconds = 2.8
 const resultCameraArenaRadius = 23.6
-export const resultStarDelay = 0.48
-export const resultStarInterval = 0.24
+const resultStarDelay = 0.54
+const resultStarInterval = 0.44
+export const resultStarDropSeconds = 0.24
+export const resultStarSettleSeconds = 0.34
+
+export function resultStarImpactAt(slot: number) {
+  return resultStarDelay + slot * resultStarInterval + resultStarDropSeconds
+}
 const resultLetterboxRevealSeconds = 0.62
 const playerResultCameraDistance = 3.9
 const bossResultCameraDistance = 19.6
@@ -59,7 +67,6 @@ const arenaRecoveryRadius = 33.5
 const reforgeVoiceDelay = 0.22
 const startupOpeningSeconds = 1.15
 const startupCameraWaitSeconds = 3
-const startupNoticeSeconds = 22
 const introFullscreenLeadSeconds = 0.2
 const furnaceTexture = 'assets/backfire/fx/gate-flames.png'
 const cardSpinCueSeconds = 0.90
@@ -76,7 +83,7 @@ type ResultView = {
   defeatStartedAt?: number
   defeatGroundLevel?: number
   defeatImpactAt?: number
-  defeatPlayback?: { clip: PlayerDefeatPlayback; requestedAt: number; queuedAt?: number; startConfirmed?: boolean; attempts: number }
+  defeatPlayback?: { clip: PlayerDefeatPlayback; requestedAt: number; acceptedAt?: number; startConfirmed?: boolean; attempts: number }
   defeatSettled?: boolean
   nextStar: number
 }
@@ -195,16 +202,12 @@ export class Encounter {
   get uiTime() { return this.elapsed }
   get cardDealAge() { return this.cardDeal ? this.elapsed - this.cardDeal.startedAt : 0 }
   get startupProgress() { return this.startup?.progress }
-  get startupRetryingImages() { return this.startupAssets.retryingImages }
   startupImageReady(path: string) { return this.startupAssets.imageReady(path) }
   get startupReady() {
     if (this.startup?.done !== true || this.progress.starting ||
       this.phase !== 'INTRO' || this.warden?.loaded() !== true || this.startupCameraRequestedAt === undefined) return false
     // A missing camera pose update must not hold the player on a full loading bar.
     return this.introCameraSettled() || this.elapsed - this.startupCameraRequestedAt >= startupCameraWaitSeconds
-  }
-  get startupTakingTooLong() {
-    return this.startup?.done === true && this.elapsed >= startupNoticeSeconds
   }
   get startupOpeningProgress() {
     if (this.startupOpeningAt === undefined) return
@@ -444,7 +447,9 @@ export class Encounter {
     else if (previousTutorialStep === 'ultimate' && !tutorialStep) this.tutorialFollowupAge = 0
     else if (this.combat && this.tutorialFollowupAge !== undefined) this.tutorialFollowupAge += dt
     if (tutorialStep === 'opening' && !this.tutorialMoved && distance > 0.015 &&
-      movementActions.some(action => inputSystem.isPressed(action))) this.tutorialMoved = true
+      (isMobile() ? this.movingUntil > this.elapsed : movementActions.some(action => inputSystem.isPressed(action)))) {
+      this.tutorialMoved = true
+    }
     this.updateIntro()
     this.updateStory()
     this.updateResultView(dt, avatar.rotation)
@@ -453,7 +458,7 @@ export class Encounter {
     const freeze = this.playerFreezeRemaining
     this.setInputMode(this.modal ? 'modal' : this.playerRecoveryRemaining > 0 ? 'frozen' : 'free')
     const defeatStart = this.resultView?.defeatStartedAt ??
-      this.resultView?.defeatPlayback?.queuedAt
+      this.resultView?.defeatPlayback?.acceptedAt
     const defeatFreeze = this.result?.defeatedBy === 'ice' && defeatStart !== undefined
       ? Math.max(0, defeatIceHoldSeconds - (this.elapsed - defeatStart))
       : 0
@@ -584,7 +589,7 @@ export class Encounter {
     this.frameResultCamera(view, subject, result.won, dt)
     if (view.shownAt !== undefined) {
       const star = view.nextStar
-      if (star < result.rewards.stars && this.resultAge >= resultStarDelay + resultStarInterval * star) {
+      if (star < result.rewards.stars && this.resultAge >= resultStarImpactAt(star)) {
         // D, E, F-sharp continue the victory cue's rising melody.
         this.fx.sound('ui-result-star', this.avatar, 0.36, true, undefined, 2 ** (star / 6))
         view.nextStar++
@@ -1043,6 +1048,7 @@ export class Encounter {
   }
 
   private updateDefeatReaction(view: ResultView, weapon: Weapon) {
+    const down = playerIsDown()
     const reaction = playerDefeatReactions[weapon]
     const facing = Vector3.rotate(Vector3.Forward(), Transform.get(engine.PlayerEntity).rotation)
     const contact = Vector3.add(this.avatar, Vector3.scale(facing, reaction.contact))
@@ -1051,59 +1057,77 @@ export class Encounter {
       this.knockdownEndsAt = 0
       this.firingPose = undefined
       this.recoilEndsAt = undefined
-      this.requestDefeatPose(view, weapon, defeatGroundLevel(this.avatar, contact), false)
+      this.requestDefeatPose(view, weapon, defeatGroundLevel(this.avatar), false)
       return
     }
 
     const playback = view.defeatPlayback
     const state = playback.clip.state
     if (state === 'loading') return
-    if (state === 'failed' || state === 'interrupted') {
-      if (this.elapsed - playback.requestedAt < defeatRetrySeconds) return
-      const arrived = view.defeatImpactAt !== undefined
-      const hold = playback.clip.loop || arrived || playback.attempts >= 2
-      if (hold && playback.clip.loop && playback.attempts >= 3) return
-      if (!hold) {
-        view.defeatStartedAt = undefined
-        this.knockdownEndsAt = 0
-      }
-      this.requestDefeatPose(view, weapon, defeatGroundLevel(this.avatar, contact), hold,
-        hold === playback.clip.loop ? playback.attempts + 1 : 1)
+    const level = view.defeatGroundLevel ?? defeatGroundLevel(this.avatar)
+    if (state === 'failed' || state === 'interrupted' || (state === 'finished' && playback.clip.loop)) {
+      this.retryDefeatPose(view, weapon, level, down)
       return
     }
+    playback.acceptedAt ??= this.elapsed
     if (state === 'queued') {
-      playback.queuedAt ??= this.elapsed
       // Some clients do not report full-body playback events. Give accepted clips time to start.
-      if (this.elapsed - playback.queuedAt < defeatPlaybackGraceSeconds) return
+      if (this.elapsed - playback.acceptedAt < defeatPlaybackGraceSeconds) return
     }
     if (playback.clip.loop) {
+      if (down === false) {
+        view.defeatSettled = false
+        if (this.elapsed - playback.acceptedAt >= defeatPlaybackGraceSeconds) {
+          this.retryDefeatPose(view, weapon, level, down)
+        }
+        return
+      }
+      if (view.defeatStartedAt !== undefined && this.elapsed < view.defeatStartedAt + playerDefeatSeconds) return
+      this.knockdownEndsAt = 0
       view.defeatSettled = true
+      if (down === true) playback.attempts = 1
       return
     }
     const firstStart = view.defeatStartedAt === undefined
     if (firstStart || (state === 'playing' && !playback.startConfirmed)) {
       playback.startConfirmed = state !== 'queued'
-      view.defeatStartedAt = state === 'queued' ? playback.queuedAt ?? this.elapsed :
-        state === 'finished' ? this.elapsed - reaction.settle : this.elapsed
-      this.knockdownEndsAt = view.defeatStartedAt + reaction.settle
+      view.defeatStartedAt = state === 'queued' ? playback.acceptedAt :
+        state === 'finished' ? this.elapsed - playerDefeatSeconds : this.elapsed
+      this.knockdownEndsAt = view.defeatStartedAt + playerDefeatSeconds
       if (firstStart && (weapon === 'tesla' || weapon === 'flame')) {
-        this.fx.playerHit(weapon, weapon === 'tesla' ? reaction.impact + 0.18 : reaction.settle + 0.20)
+        this.fx.playerHit(weapon, weapon === 'tesla' ? reaction.impact + 0.18 : playerDefeatSeconds + 0.20)
         this.fx.sound(weapon === 'tesla' ? 'volt-tail' : 'burn-tail-short', this.avatar, 0.49, true)
       }
     }
     if (view.defeatStartedAt !== undefined && view.defeatImpactAt === undefined &&
-      (state === 'finished' || this.elapsed - view.defeatStartedAt >= reaction.impact)) {
+      (state === 'finished' || (down !== false && this.elapsed - view.defeatStartedAt >= reaction.impact))) {
       view.defeatImpactAt = this.elapsed
       const depth = defeatDepths[view.defeatGroundLevel ?? 0]
       this.fx.playerLanding(point(contact.x, this.avatar.y - depth + 0.035, contact.z), facing, weapon === 'rocket')
     }
-    if (state === 'finished' || this.elapsed >= this.knockdownEndsAt) {
-      this.knockdownEndsAt = 0
-      this.requestDefeatPose(view, weapon, defeatGroundLevel(this.avatar, contact), true)
+    // Start the matching hold once all four falls are still, while Explorer is still playing the fall.
+    const handoffAt = this.knockdownEndsAt - (playback.startConfirmed ? defeatHoldLeadSeconds : 0)
+    if (state === 'finished' || (this.elapsed >= handoffAt && down !== false)) {
+      this.requestDefeatPose(view, weapon, level, true)
+    } else if (down === false && this.elapsed >= this.knockdownEndsAt) {
+      this.retryDefeatPose(view, weapon, level, down)
     }
   }
 
+  private retryDefeatPose(view: ResultView, weapon: Weapon, level: number, down: boolean | undefined) {
+    const playback = view.defeatPlayback!
+    if (this.elapsed - playback.requestedAt < defeatRetrySeconds) return
+    const hold = playback.clip.loop || down === true || view.defeatImpactAt !== undefined || playback.attempts >= 2
+    if (playback.clip.loop && playback.attempts >= 3) return
+    if (!hold) {
+      view.defeatStartedAt = undefined
+      this.knockdownEndsAt = 0
+    }
+    this.requestDefeatPose(view, weapon, level, hold, hold === playback.clip.loop ? playback.attempts + 1 : 1)
+  }
+
   private requestDefeatPose(view: ResultView, weapon: Weapon, level: number, hold: boolean, attempts = 1) {
+    view.defeatSettled = false
     view.defeatGroundLevel = level
     view.defeatPlayback = { clip: playPlayerDefeat(weapon, level, hold), requestedAt: this.elapsed, attempts }
   }

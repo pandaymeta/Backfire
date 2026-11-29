@@ -4,7 +4,7 @@ Pick your weapon. The Iron Boss takes the other two. Face it alone across three 
 
 ## How to play
 
-- Aim for glowing red weak points and dodge the Warden’s attacks.
+- Aim for glowing red weak points and dodge the Iron Boss’s attacks.
 - Collect power-ups to charge your ultimate. When **ULT READY** appears, aim at the boss and fire.
 - Earn stars for victories, upgrade your weapons between fights, and try Hard or Extreme mode for higher star rewards.
 

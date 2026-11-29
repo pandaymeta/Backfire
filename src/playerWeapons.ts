@@ -17,13 +17,15 @@ const weaponModels = {
 
 export type PlayerWeapon = keyof typeof weaponModels
 const weaponPoses = ['ready', 'move', 'move-fire'] as const
-// Frame numbers match the exported 30 fps avatar clips.
+// The fall assets keep a stationary tail past this point so the looping pose can load before they end.
+export const playerDefeatSeconds = 4
+// Drop and impact frames match the retimed 30 fps avatar clips.
 export const playerDefeatReactions = {
-  rocket: { drop: 13 / 30, impact: 23 / 30, settle: 40 / 30, contact: -0.32 },
-  tesla: { drop: 27 / 30, impact: 41 / 30, settle: 55 / 30, contact: -0.28 },
-  flame: { drop: 22 / 30, impact: 38 / 30, settle: 53 / 30, contact: -0.24 },
-  ice: { drop: 19 / 30, impact: 31 / 30, settle: 42 / 30, contact: 0.32 }
-} as const satisfies Record<PlayerWeapon, { drop: number; impact: number; settle: number; contact: number }>
+  rocket: { drop: 45 / 30, impact: 68 / 30, contact: -0.32 },
+  tesla: { drop: 52 / 30, impact: 80 / 30, contact: -0.28 },
+  flame: { drop: 48 / 30, impact: 77 / 30, contact: -0.24 },
+  ice: { drop: 41 / 30, impact: 72 / 30, contact: 0.32 }
+} as const satisfies Record<PlayerWeapon, { drop: number; impact: number; contact: number }>
 type WeaponPose = typeof weaponPoses[number]
 
 const weaponEmote = (weapon: PlayerWeapon, pose: WeaponPose) => `assets/animations/player-weapons/${weapon}-${pose}_emote.glb`
@@ -59,6 +61,7 @@ let poseRequest = 0
 let defeatCommand = Promise.resolve()
 let activeDefeat: PlayerDefeatPlayback | undefined
 let observingDefeat = false
+let defeatAnchors: { head: Entity; foot: Entity } | undefined
 const defeatHashes = new Map<string, string>()
 
 export type PlayerDefeatPlayback = {
@@ -90,6 +93,26 @@ export function preparePlayerDefeat() {
       if (state === EmoteState.ES_INTERRUPTED) playback.state = 'interrupted'
     }
   })
+}
+
+export function playerIsDown(): boolean | undefined {
+  if (!defeatAnchors) {
+    const head = engine.addEntity()
+    const foot = engine.addEntity()
+    Transform.create(head)
+    Transform.create(foot)
+    AvatarAttach.create(head, { anchorPointId: AvatarAnchorPointType.AAPT_HEAD })
+    AvatarAttach.create(foot, { anchorPointId: AvatarAnchorPointType.AAPT_RIGHT_FOOT })
+    defeatAnchors = { head, foot }
+    return
+  }
+  const head = Transform.getOrNull(defeatAnchors.head)?.position
+  const foot = Transform.getOrNull(defeatAnchors.foot)?.position
+  if (!head || !foot || Vector3.lengthSquared(head) === 0 || Vector3.lengthSquared(foot) === 0) return
+  const body = Vector3.subtract(head, foot)
+  const length = Vector3.length(body)
+  // Compare bone heights so the check works on slopes and at different avatar scales.
+  if (length > 0.45) return Math.abs(body.y) / length < 0.35
 }
 
 function playWeaponPose(pose: WeaponPose) {
@@ -143,6 +166,10 @@ export function playPlayerDefeat(weapon: PlayerWeapon, level: number, hold = fal
   defeatCommand = defeatCommand.then(async () => {
     if (activeDefeat !== playback) return
     try {
+      if (!hold && typeof stopEmote === 'function') {
+        await stopEmote({}).catch(error => console.error('Could not clear pose before player defeat', error))
+        if (activeDefeat !== playback) return
+      }
       const result = await triggerSceneEmote({ src: playback.src, loop: playback.loop })
       if (activeDefeat === playback) {
         if (playback.state === 'loading') playback.state = result.success ? 'queued' : 'failed'
@@ -212,8 +239,10 @@ export function clearPlayerWeapon() {
     requestedPose = undefined
     armPose = false
     if (!activeDefeat) {
-      poseRequest++
-      void stopEmote({})
+      const request = ++poseRequest
+      defeatCommand = defeatCommand.then(async () => {
+        if (request === poseRequest && typeof stopEmote === 'function') await stopEmote({})
+      }).catch(error => console.error('Could not clear player weapon pose', error))
     }
   }
   if (heldWeapon !== undefined) VisibilityComponent.createOrReplace(heldWeapon, { visible: false })

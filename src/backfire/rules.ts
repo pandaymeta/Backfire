@@ -65,6 +65,8 @@ export function assign(cards: readonly Weapon[], slot: number) {
 }
 
 export const point = (x: number, y: number, z: number): Point => ({ x, y, z })
+// Matches the flat stone mesh and the lowered circle collider in the arena.
+export const arenaFloorY = 84.5
 export const center = point(
   (sceneBounds.minX + sceneBounds.maxX) / 2, 85, (sceneBounds.minZ + sceneBounds.maxZ) / 2
 )
@@ -78,9 +80,10 @@ function spawnCoordinate(value: SpawnCoordinate) {
 }
 
 export const spawn = arenaSpawn
-  ? point(spawnCoordinate(arenaSpawn.x), spawnCoordinate(arenaSpawn.y), spawnCoordinate(arenaSpawn.z))
-  : point(center.x, center.y + 0.10, center.z - 21)
-export const ground = (p: Point) => point(p.x, center.y + 0.055, p.z)
+  ? point(spawnCoordinate(arenaSpawn.x), Math.min(spawnCoordinate(arenaSpawn.y), arenaFloorY + 0.10),
+    spawnCoordinate(arenaSpawn.z))
+  : point(center.x, arenaFloorY + 0.10, center.z - 21)
+export const ground = (p: Point) => point(p.x, arenaFloorY, p.z)
 export const distanceXZ = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z)
 export const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
 const arenaRadius = 25.3

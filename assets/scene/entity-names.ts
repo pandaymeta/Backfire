@@ -10,7 +10,6 @@ export enum EntityNames {
   Approach_Supply_Crate_4 = "Approach Supply Crate_4",
   Approach_Supply_Crate_5 = "Approach Supply Crate_5",
   Arena_Floor_Ring = "Arena Floor Ring",
-  Arena_Floor_Wear_Decals = "Arena Floor Wear Decals",
   Arena_Perimeter_Collider = "Arena Perimeter Collider",
   Arena_Ring_Plate_01 = "Arena Ring Plate 01",
   Arena_Ring_Plate_02 = "Arena Ring Plate 02",
