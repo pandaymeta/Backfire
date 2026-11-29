@@ -1,6 +1,7 @@
 import ReactEcs, { ReactEcsRenderer, UiEntity } from '@dcl/sdk/react-ecs'
 import { engine, Transform, UiCanvasInformation } from '@dcl/sdk/ecs'
 import { Color4, Vector3 } from '@dcl/sdk/math'
+import { getPlatform } from '@dcl/sdk/platform'
 import { reticleTints } from './aim'
 import { resultStarDelay, resultStarInterval, type Encounter, type PickupFlight } from './encounter'
 import { hudImages, hudWeaponRenders } from './hudAssets'
@@ -1471,59 +1472,43 @@ function combatGuide(game: Encounter, w: number, h: number, s: number, pixelScal
 }
 
 const loadingBarTexture = { src: hudImages.loadingBar, wrapMode: 'clamp', filterMode: 'bi-linear' } as const
-const loadingBarSegments = 20
-const loadingStripWidth = 512, loadingTrackHeight = 32, loadingFillHeight = 24
-const loadingAtlasHeight = loadingTrackHeight + loadingBarSegments * loadingFillHeight
-const loadingTrackUvs = atlas(0, 0, loadingStripWidth, loadingTrackHeight, loadingStripWidth, loadingAtlasHeight)
-const loadingFillFrames = Array.from({ length: loadingBarSegments }, (_, i) =>
-  atlas(0, loadingTrackHeight + i * loadingFillHeight, loadingStripWidth, loadingFillHeight,
-    loadingStripWidth, loadingAtlasHeight))
+const loadingBarSegments = 16
+const loadingFrameWidth = 512, loadingFrameHeight = 28
+const loadingAtlasWidth = 1024, loadingAtlasHeight = 512
+// The left column holds the bar at each fill count. The right column isolates its newest chevron.
+const loadingFrames = Array.from({ length: loadingBarSegments + 1 }, (_, i) =>
+  atlas(0, i * loadingFrameHeight, loadingFrameWidth, loadingFrameHeight, loadingAtlasWidth, loadingAtlasHeight))
+const loadingHighlights = Array.from({ length: loadingBarSegments }, (_, i) =>
+  atlas(loadingFrameWidth, i * loadingFrameHeight, loadingFrameWidth, loadingFrameHeight,
+    loadingAtlasWidth, loadingAtlasHeight))
+const loadingHighlightSeconds = 0.16
+type LoadingBarAnimation = { filled: number; changedAt: number }
 
-const loadingSegmentSlant = 10
-const loadingSegmentPitch = (loadingStripWidth - loadingSegmentSlant) / loadingBarSegments
-const loadingSegmentPixels = Math.ceil(loadingSegmentPitch + loadingSegmentSlant) + 1
-const loadingSegmentUvs = atlas(0, loadingTrackHeight, loadingSegmentPixels, loadingFillHeight,
-  loadingStripWidth, loadingAtlasHeight)
-const loadingSegmentPopSeconds = 0.17
-const loadingSegmentStaggerSeconds = 0.024
-
-function loadingBar(left: number, top: number, width: number, height: number, s: number, percent: number,
-  time: number, starts: number[]) {
+function loadingBar(left: number, top: number, width: number, height: number, percent: number,
+  time: number, animation: LoadingBarAnimation) {
   const filled = Math.floor(percent * loadingBarSegments / 100)
-  for (let i = starts.length; i < filled; i++) {
-    starts.push(Math.max(time, (starts[i - 1] ?? -Infinity) + loadingSegmentStaggerSeconds))
+  if (filled !== animation.filled) {
+    animation.changedAt = filled > animation.filled ? time : -Infinity
+    animation.filled = filled
   }
-  const firstPopping = starts.findIndex(start => time - start < loadingSegmentPopSeconds)
-  const settled = firstPopping < 0 ? filled : Math.min(filled, firstPopping)
-  const fillWidth = width - 10 * s, fillHeight = height - 6 * s
-  const pixel = fillWidth / (loadingStripWidth - 1)
-  const segmentWidth = (loadingSegmentPixels - 1) * pixel
-  const popping: ReactEcs.JSX.Element[] = []
-  // Only moving segments need separate UI entities. The settled ones share a single strip.
-  for (let i = settled; i < filled && starts[i] <= time; i++) {
-    const t = clamp01((time - starts[i]) / loadingSegmentPopSeconds)
-    const pop = 1 + (1 - t) ** 2 * (1.9 * t - 0.42)
-    const segmentLeft = 5 * s + i * loadingSegmentPitch * pixel
-    popping.push(<UiEntity key={i} uiTransform={absolute(segmentLeft + segmentWidth * (1 - pop) / 2,
-      3 * s + fillHeight * (1 - pop) / 2, segmentWidth * pop, fillHeight * pop)}
-      uiBackground={{ texture: loadingBarTexture, textureMode: 'stretch', uvs: loadingSegmentUvs }} />)
-  }
+  const highlight = clamp01(1 - (time - animation.changedAt) / loadingHighlightSeconds)
   return <UiEntity uiTransform={absolute(left, top, width, height)} uiBackground={{
-    texture: loadingBarTexture, textureMode: 'stretch', uvs: loadingTrackUvs
+    texture: loadingBarTexture, textureMode: 'stretch', uvs: loadingFrames[filled]
   }}>
-    {settled > 0 ? <UiEntity uiTransform={absolute(5 * s, 3 * s, fillWidth, fillHeight)}
-      uiBackground={{ texture: loadingBarTexture, textureMode: 'stretch', uvs: loadingFillFrames[settled - 1] }} /> : null}
-    {popping}
+    {filled > 0 && highlight > 0 ? <UiEntity uiTransform={{ ...absolute(0, 0, width, height), opacity: highlight ** 2 }}
+      uiBackground={{ texture: loadingBarTexture, textureMode: 'stretch', uvs: loadingHighlights[filled - 1] }} /> : null}
   </UiEntity>
 }
 
 const continuePromptTexture = { src: hudImages.continuePrompt, wrapMode: 'clamp', filterMode: 'bi-linear' } as const
 
-function continuePrompt(w: number, h: number, scale: number, time: number) {
+function continuePrompt(w: number, centerY: number, scale: number, time: number, mobile: boolean) {
   const beat = (1 - Math.cos(time * 2 * Math.PI / 0.85)) / 2
-  const width = 367 * scale * (1 + 0.15 * beat ** 2)
+  const pulse = 1 + 0.15 * beat ** 2
+  if (mobile) return shadowedText('Tap Anywhere to Continue', 0, centerY - 20 * scale, w, 40 * scale, 26 * scale * pulse, gold)
+  const width = 367 * scale * pulse
   const height = width * 72 / 984
-  return <UiEntity uiTransform={absolute((w - width) / 2, h * 0.79 - height / 2, width, height)}>
+  return <UiEntity uiTransform={absolute((w - width) / 2, centerY - height / 2, width, height)}>
     <UiEntity uiTransform={absolute(height * 0.045, height * 0.075, width, height)}
       uiBackground={{ texture: continuePromptTexture, textureMode: 'stretch', color: hudTextShadow }} />
     <UiEntity uiTransform={absolute(0, 0, width, height)}
@@ -1532,7 +1517,7 @@ function continuePrompt(w: number, h: number, scale: number, time: number) {
 }
 
 function startupScreen(game: Encounter, progress: number, w: number, h: number, scale: number,
-  segmentStarts: number[]) {
+  barAnimation: LoadingBarAnimation) {
   const openingProgress = game.startupOpeningProgress
   if (openingProgress !== undefined) {
     const barHeight = h * (0.5 - (0.5 - letterboxFraction) * smoothstep(openingProgress))
@@ -1542,15 +1527,17 @@ function startupScreen(game: Encounter, progress: number, w: number, h: number, 
   const left = (w - width) / 2
   const logoWidth = 790 * scale
   const logoHeight = logoWidth / 4
-  const top = (h - logoHeight - 100 * scale) / 2
+  const top = (h - logoHeight - 116 * scale) / 2
   const trackTop = top + logoHeight + 24 * scale
-  const trackWidth = 420 * scale
+  const trackWidth = 570 * scale
   const trackLeft = (w - trackWidth) / 2
-  const trackHeight = 26 * scale
+  const trackHeight = 29 * scale
+  const trackCenterY = trackTop + trackHeight / 2
   const trackBottom = trackTop + trackHeight
   const promptHeight = 40 * scale
   const ready = game.startupReady
-  const stalled = !ready && game.startupTakingTooLong
+  const platform = getPlatform()
+  const mobile = platform === 'mobile'
   const percent = Math.floor(clamp01(progress) * 100)
   return <UiEntity key="startup-loading" uiTransform={absolute(0, 0, w, h, ready)} uiBackground={{ color: letterboxBlack }}
     onMouseDown={ready ? () => game.confirmStartup() : undefined}>
@@ -1559,18 +1546,18 @@ function startupScreen(game: Encounter, progress: number, w: number, h: number, 
         ? <UiEntity uiTransform={absolute((w - logoWidth) / 2, top, logoWidth, logoHeight)}
           uiBackground={{ texture: { src: hudImages.logo }, textureMode: 'stretch' }} />
         : shadowedText('BACKFIRE', (w - logoWidth) / 2, top, logoWidth, logoHeight, 92 * scale, gold)}
-      {game.startupImageReady(hudImages.loadingBar)
-        ? loadingBar(trackLeft, trackTop, trackWidth, trackHeight, scale, percent, game.uiTime, segmentStarts)
-        : <UiEntity uiTransform={absolute(trackLeft, trackTop, trackWidth, trackHeight)}>
-          {rect(0, 0, trackWidth, trackHeight, darkText)}
-          {rect(0, 0, trackWidth * percent / 100, trackHeight, gold)}
-        </UiEntity>}
-      {shadowedText(ready ? 'Press U for Best View' : game.startupRetryingImages ? 'Retrying images…'
-        : stalled && game.progress.starting ? game.progress.connectionStatus
-          : stalled ? 'Arena still loading…' : 'Loading arena…',
-        left, trackBottom + 14 * scale, width, promptHeight, (stalled ? 19 : 26) * scale)}
-      {ready ? game.startupImageReady(hudImages.continuePrompt) ? continuePrompt(w, h, scale, game.uiTime)
-        : shadowedText('Click Anywhere to Continue', left, h * 0.79 - promptHeight / 2, width, promptHeight, 26 * scale, gold) : null}
+      {ready
+        ? mobile || game.startupImageReady(hudImages.continuePrompt)
+          ? continuePrompt(w, trackCenterY, scale, game.uiTime, mobile)
+          : shadowedText('Click Anywhere to Continue', left, trackCenterY - promptHeight / 2, width, promptHeight, 26 * scale, gold)
+        : game.startupImageReady(hudImages.loadingBar)
+          ? loadingBar(trackLeft, trackTop, trackWidth, trackHeight, percent, game.uiTime, barAnimation)
+          : <UiEntity uiTransform={absolute(trackLeft, trackTop, trackWidth, trackHeight)}>
+            {rect(0, 0, trackWidth, trackHeight, darkText)}
+            {rect(0, 0, trackWidth * percent / 100, trackHeight, gold)}
+          </UiEntity>}
+      {platform === 'desktop' || platform === 'web'
+        ? shadowedText('Press U for better view', left, trackBottom + 23 * scale, width, promptHeight, 26 * scale) : null}
     </UiEntity>
   </UiEntity>
 }
@@ -1626,11 +1613,11 @@ function encounterHud(game: Encounter, w: number, h: number, scale: number, pixe
 
 export function setupEncounterHud(game: Encounter) {
   const blowingDust = createDustRenderer()
-  const loadingSegmentStarts: number[] = []
+  const loadingBarAnimation: LoadingBarAnimation = { filled: 0, changedAt: -Infinity }
   ReactEcsRenderer.setUiRenderer(() => {
     const { w, h, scale, pixelScale } = layout()
     const progress = game.startupProgress
-    if (progress !== undefined) return startupScreen(game, progress, w, h, scale, loadingSegmentStarts)
+    if (progress !== undefined) return startupScreen(game, progress, w, h, scale, loadingBarAnimation)
     const showCorners = (game.phase !== 'INTRO' || game.showWelcome) && game.resultRevealProgress === undefined
     const showTrophy = showCorners && hasTrophy(game)
     const showLearn = showCorners && game.learnOpen
