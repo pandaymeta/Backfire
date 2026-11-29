@@ -14,3 +14,4 @@ Pick your weapon. The Iron Boss takes the other two. Face it alone across three 
 - **F** to dash
 - **Mouse** to aim, **left-click** to fire
 - Hold **1** to zoom in or **2** to zoom out
+- **Mobile (Yet Optimized)** — Move with the on-screen joystick, tap the boss to fire, and tap **F** on the right to dash.
