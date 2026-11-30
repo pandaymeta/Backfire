@@ -20,7 +20,7 @@ import { PickupVisual } from './pickupVisual'
 import { Progression } from './progressClient'
 import { CoinPickup, pickupFlightSeconds, playerStats, PowerUpKind, PowerUpPickup, speedBoostScale, VialPickup } from './progression'
 import {
-  aimGuideVisible, bossHpByMode, cardDealTiming, center, clamp01, distanceXZ, isFight, isSelection, phaseStage, playerDash, playerKnockdownSeconds, playerRunSpeed, point, Point, spawn,
+  aimGuideVisible, arenaRecoveryRadius, bossHpByMode, cardDealTiming, center, clamp01, distanceXZ, isFight, isSelection, phaseStage, playerDash, playerJogSpeed, playerKnockdownSeconds, playerRunSpeed, point, Point, spawn,
   wardenHeartHalves, Weapon, weapons, type BossMode, type Phase
 } from './rules'
 import { Warden } from './warden'
@@ -34,14 +34,15 @@ export type PickupFlight = { x: number; y: number; when: number }
 const firingPoseSeconds = 0.8
 const aimReleaseSeconds = 0.15
 const movementPoseGrace = 0.12
+const movementSampleMaxSpeed = playerRunSpeed * speedBoostScale + 3
 const defeatIceHoldSeconds = 36 / 30
 const defeatLandingShakeSeconds = 0.34
 const defeatPlaybackGraceSeconds = 0.85
-const mobileDefeatStartTimeout = 4.5
+const defeatStartTimeout = 4.5
 // Godot rate-limits emotes for half a second, including the last armed pose.
 const mobileDefeatEmoteSpacing = 0.60
-const mobileDefeatStillSeconds = 0.18
-const mobileDefeatMotionThresholdSquared = 0.014 ** 2
+const defeatStillSeconds = 0.18
+const defeatMotionThresholdSquared = 0.014 ** 2
 const defeatHoldLeadSeconds = 0.35
 const defeatRetrySeconds = 0.30
 const maxDefeatPoseWaitSeconds = 2 * playerDefeatSeconds + 2
@@ -68,7 +69,6 @@ const bossHeartHeight = 12.8
 const dustSpacing = 0.58
 const dustMinSpeed = 0.25
 const arenaMusicRadius = 40
-const arenaRecoveryRadius = 33.5
 const reforgeVoiceDelay = 0.22
 const startupOpeningSeconds = 1.15
 const startupCameraWaitSeconds = 3
@@ -120,8 +120,8 @@ export class Encounter {
     speed: new PickupVisual('speed')
   }
   private shownPowerUp?: PowerUpKind
-  private speedApplied = false
-  private normalLocomotion?: NonNullable<ReturnType<typeof AvatarLocomotionSettings.getOrNull>>
+  private speedApplied?: boolean
+  private normalWalkSpeed?: number
   private coinPosition?: { id: number; at: Point }
   coinFlight?: PickupFlight
   vialFlight?: PickupFlight & { weapon: Weapon }
@@ -383,7 +383,7 @@ export class Encounter {
     if (!avatar) {
       if (isMobile()) this.aim.clear()
       this.audio.update(dt)
-      this.applySpeedBoost(false)
+      if (this.speedApplied) this.updateLocomotion(false)
       return
     }
     this.elapsed += dt
@@ -426,12 +426,12 @@ export class Encounter {
       this.drawCoin()
       this.drawPowerUp()
       this.drawVial(dt)
-      this.applySpeedBoost(false)
+      this.updateLocomotion(false)
       this.warden.showWeakPoint(undefined, this.elapsed, 0)
       return
     }
     const distance = distanceXZ(this.avatar, this.lastPlayer)
-    if (!this.combat || this.playerRecoveryRemaining > 0 || distance > Math.max(0.9, dt * 18)) {
+    if (!this.combat || this.playerRecoveryRemaining > 0 || distance > Math.max(0.9, dt * movementSampleMaxSpeed)) {
       this.movingUntil = 0
     } else if (dt > 0 && distance > dt * 0.4) {
       this.movingUntil = this.elapsed + movementPoseGrace
@@ -470,23 +470,30 @@ export class Encounter {
     this.updateIntro()
     this.updateStory()
     this.updateResultView(dt, avatar.rotation)
-    const mobileDefeat = isMobile() && this.phase === 'RESULT' && this.result?.won === false
-    if (mobileDefeat) this.setInputMode('frozen')
+    const playerDefeated = this.phase === 'RESULT' && this.result?.won === false
+    if (playerDefeated) {
+      // disableAll also disables emotes. Keep the fall and down pose available on every client.
+      this.setInputMode('frozen')
+      if (PointerLock.getOrNull(engine.CameraEntity)?.isPointerLocked) {
+        PointerLock.getMutable(engine.CameraEntity).isPointerLocked = false
+      }
+    }
     this.updatePlayerReaction(this.remote?.hearts ?? this.battle.hearts)
     this.updateAudio(dt)
     const freeze = this.playerFreezeRemaining
-    if (!mobileDefeat) this.setInputMode(this.modal ? 'modal' : this.playerRecoveryRemaining > 0 ? 'frozen' : 'free')
-    const defeatStart = this.resultView?.defeatStartedAt ??
-      this.resultView?.defeatPlayback?.acceptedAt
-    const defeatFreeze = this.result?.defeatedBy === 'ice' && defeatStart !== undefined
+    if (!playerDefeated) this.setInputMode(this.modal ? 'modal' : this.playerRecoveryRemaining > 0 ? 'frozen' : 'free')
+    // The ice belongs to this defeat, not to an emote attempt. Retrying a fall must never refreeze it.
+    const defeatStart = this.resultView?.startedAt
+    const defeatFreeze = playerDefeated && this.result?.defeatedBy === 'ice' && defeatStart !== undefined
       ? Math.max(0, defeatIceHoldSeconds - (this.elapsed - defeatStart))
       : 0
-    this.fx.setPlayerFreeze(Math.max(freeze, defeatFreeze), this.avatar, defeatFreeze > 0 ? defeatIceHoldSeconds : undefined)
+    this.fx.setPlayerFreeze(playerDefeated ? defeatFreeze : freeze, this.avatar,
+      playerDefeated ? defeatIceHoldSeconds : undefined)
     const remoteAge = this.remote ? this.elapsed - this.frameAt : 0
     const boost = this.remote ? (this.remote.speedBoostRemaining ?? 0) - remoteAge : this.battle.speedBoostRemaining
     const weakPoint = this.combat ? (this.remote ? this.remote.weakPoint : this.battle.weakPoint) : undefined
     const remaining = weakPoint ? weakPoint.until - this.now - remoteAge : 0
-    this.applySpeedBoost(this.combat && boost > 0)
+    this.updateLocomotion(this.combat && boost > 0)
     this.drawCoin(this.combat ? (this.remote ? this.remote.coin : this.battle.coin) : undefined)
     this.drawPowerUp(this.combat ? (this.remote ? this.remote.powerUp : this.battle.powerUp) : undefined)
     this.drawVial(dt, this.combat ? (this.remote ? this.remote.vial : this.battle.vial) : undefined)
@@ -854,7 +861,7 @@ export class Encounter {
     const dx = this.avatar.x - this.lastPlayer.x, dz = this.avatar.z - this.lastPlayer.z
     const distance = Math.hypot(dx, dz)
     // Ignore teleports and vertical motion at takeoff and landing.
-    const movementLimit = Math.min(3.6, dashing ? Math.max(1.8, dt * 30) : Math.max(0.9, dt * 18))
+    const movementLimit = Math.min(3.6, dashing ? Math.max(1.8, dt * 30) : Math.max(0.9, dt * movementSampleMaxSpeed))
     if (dt <= 0 || distance > movementLimit || Math.abs(this.avatar.y - this.lastPlayer.y) > 0.10) {
       this.distanceToNextDust = 0
       return
@@ -880,25 +887,20 @@ export class Encounter {
     this.distanceToNextDust = offset - distance
   }
 
-  private applySpeedBoost(enabled: boolean) {
-    if (this.speedApplied === enabled) return
-    this.speedApplied = enabled
-    this.distanceToNextDust = 0
-    if (!enabled) {
-      this.fx.clearBoostDust()
-      if (this.normalLocomotion) AvatarLocomotionSettings.createOrReplace(engine.PlayerEntity, this.normalLocomotion)
-      else AvatarLocomotionSettings.deleteFrom(engine.PlayerEntity)
-      this.normalLocomotion = undefined
-      return
-    }
+  private updateLocomotion(boosted: boolean) {
+    if (this.speedApplied === boosted) return
 
     const current = AvatarLocomotionSettings.getOrNull(engine.PlayerEntity)
-    this.normalLocomotion = current ? { ...current } : undefined
+    if (this.speedApplied === undefined) this.normalWalkSpeed = current?.walkSpeed
+    if (this.speedApplied && !boosted) this.fx.clearBoostDust()
+    this.speedApplied = boosted
+    this.distanceToNextDust = 0
+    const scale = boosted ? speedBoostScale : 1
     AvatarLocomotionSettings.createOrReplace(engine.PlayerEntity, {
       ...current,
-      walkSpeed: (current?.walkSpeed ?? 1.5) * speedBoostScale,
-      jogSpeed: (current?.jogSpeed ?? 8) * speedBoostScale,
-      runSpeed: (current?.runSpeed ?? playerRunSpeed) * speedBoostScale
+      walkSpeed: boosted ? (this.normalWalkSpeed ?? 1.5) * scale : this.normalWalkSpeed,
+      jogSpeed: playerJogSpeed * scale,
+      runSpeed: playerRunSpeed * scale
     })
   }
 
@@ -1071,7 +1073,7 @@ export class Encounter {
 
   private updateDefeatReaction(view: ResultView, weapon: Weapon) {
     const mobile = isMobile()
-    if (mobile && Vector3.distanceSquared(this.avatar, this.lastPlayer) >= mobileDefeatMotionThresholdSquared) {
+    if (Vector3.distanceSquared(this.avatar, this.lastPlayer) >= defeatMotionThresholdSquared) {
       view.defeatMotionAt = this.elapsed
     }
     const down = playerIsDown()
@@ -1079,8 +1081,8 @@ export class Encounter {
     const facing = Vector3.rotate(Vector3.Forward(), Transform.get(engine.PlayerEntity).rotation)
     const contact = Vector3.add(this.avatar, Vector3.scale(facing, reaction.contact))
     if (!view.defeatPlayback) {
-      if (mobile && (this.elapsed - view.startedAt < mobileDefeatEmoteSpacing ||
-        this.elapsed - (view.defeatMotionAt ?? view.startedAt) < mobileDefeatStillSeconds)) return
+      if ((mobile && this.elapsed - view.startedAt < mobileDefeatEmoteSpacing) ||
+        this.elapsed - (view.defeatMotionAt ?? view.startedAt) < defeatStillSeconds) return
       this.defeated = true
       this.knockdownEndsAt = 0
       this.firingPose = undefined
@@ -1099,20 +1101,19 @@ export class Encounter {
     }
     playback.acceptedAt ??= this.elapsed
     if (state === 'queued') {
-      // Mobile acknowledges the request before the avatar starts moving.
-      if (mobile && !playback.clip.loop && view.defeatStartedAt === undefined && down !== true) {
-        if (this.elapsed - playback.acceptedAt >= mobileDefeatStartTimeout) {
-          this.retryDefeatPose(view, weapon, level, down)
-        }
+      // A successful request can be queued or cancelled before the avatar moves.
+      if (!playback.clip.loop && down !== true) {
+        if (this.elapsed - playback.acceptedAt >= defeatStartTimeout) this.retryDefeatPose(view, weapon, level, down)
         return
       }
-      // Some clients do not report full-body playback events. Give accepted clips time to start.
+      // Give the engine time to switch from the fall to the looping pose.
       if (this.elapsed - playback.acceptedAt < defeatPlaybackGraceSeconds) return
     }
     if (playback.clip.loop) {
-      if (down === false || (mobile && state === 'queued' && down !== true)) {
+      if (down === false || (state === 'queued' && down !== true)) {
         view.defeatSettled = false
-        if (this.elapsed - playback.acceptedAt >= defeatPlaybackGraceSeconds) {
+        const timeout = state === 'queued' ? defeatStartTimeout : defeatPlaybackGraceSeconds
+        if (this.elapsed - playback.acceptedAt >= timeout) {
           this.retryDefeatPose(view, weapon, level, down)
         }
         return
@@ -1126,7 +1127,7 @@ export class Encounter {
     const firstStart = view.defeatStartedAt === undefined
     if (firstStart || (state === 'playing' && !playback.startConfirmed)) {
       playback.startConfirmed = state !== 'queued'
-      view.defeatStartedAt = state === 'queued' ? (mobile ? this.elapsed - reaction.impact : playback.acceptedAt) :
+      view.defeatStartedAt = state === 'queued' ? this.elapsed - reaction.impact :
         state === 'finished' ? this.elapsed - playerDefeatSeconds : this.elapsed
       this.knockdownEndsAt = view.defeatStartedAt + playerDefeatSeconds
       if (firstStart && (weapon === 'tesla' || weapon === 'flame')) {
@@ -1135,7 +1136,7 @@ export class Encounter {
       }
     }
     if (view.defeatStartedAt !== undefined && view.defeatImpactAt === undefined &&
-      (state === 'finished' || ((mobile ? down === true : down !== false) &&
+      (state === 'finished' || (down !== false &&
         this.elapsed - view.defeatStartedAt >= reaction.impact))) {
       view.defeatImpactAt = this.elapsed
       const depth = defeatDepths[view.defeatGroundLevel ?? 0]
@@ -1152,11 +1153,12 @@ export class Encounter {
 
   private retryDefeatPose(view: ResultView, weapon: Weapon, level: number, down: boolean | undefined) {
     const playback = view.defeatPlayback!
-    const mobile = isMobile()
-    if (this.elapsed - playback.requestedAt < (mobile ? mobileDefeatEmoteSpacing : defeatRetrySeconds)) return
-    if (mobile && this.elapsed - (view.defeatMotionAt ?? view.startedAt) < mobileDefeatStillSeconds) return
-    const hold = playback.clip.loop || (!mobile && (down === true || view.defeatImpactAt !== undefined || playback.attempts >= 2))
-    if (!mobile && playback.clip.loop && playback.attempts >= 3) return
+    const spacing = isMobile() ? mobileDefeatEmoteSpacing : defeatRetrySeconds
+    const retryDelay = playback.clip.loop ? Math.min(2.4, spacing * playback.attempts) : spacing
+    if (this.elapsed - playback.requestedAt < retryDelay ||
+      this.elapsed - (view.defeatMotionAt ?? view.startedAt) < defeatStillSeconds) return
+    // Retry the fall, then recover directly into the matching ground pose if playback is still failing.
+    const hold = playback.clip.loop || down === true || view.defeatImpactAt !== undefined || playback.attempts >= 2
     if (!hold) {
       view.defeatStartedAt = undefined
       this.knockdownEndsAt = 0

@@ -8,7 +8,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { Battle, BattleEffects } from '../../src/backfire/battle'
 import type { Hover } from '../../src/backfire/aim'
 import { awardedStars, bossStats, coinRespawnSeconds, hasCompletedTutorial, newProfile, pickupFloorPoint, playerStats, purchaseUpgrade, roundRewards, speedBoostSeconds, speedRespawnSeconds, statRailSegments, upgradeCosts } from '../../src/backfire/progression'
-import { aimGuideVisible, arenaFloorY, center, contains, cryoFreezeSeconds, distanceXZ, flameBurnSeconds, flameHitFlareSeconds, flameTickCount, ground, groundAimPoint, kinds, playerKnockback, playerKnockdownSeconds, point, projectilePoint, raySphere, spawn, Stage, wardenHeartCount, wardenHeartHalves, wardenMaxHp, Weapon, weapons } from '../../src/backfire/rules'
+import { aimGuideVisible, arenaFloorY, arenaRecoveryRadius, center, contains, cryoFreezeSeconds, distanceXZ, flameBurnSeconds, flameHitFlareSeconds, flameTickCount, ground, groundAimPoint, kinds, playerKnockback, playerKnockdownSeconds, point, projectilePoint, raySphere, spawn, Stage, wardenHeartCount, wardenHeartHalves, wardenMaxHp, Weapon, weapons } from '../../src/backfire/rules'
 import { basicFields } from '../../src/backfire/patterns'
 import { MissileFlight, missilePoint, salvoTargets } from '../../src/backfire/rockets'
 import { redBodyPulse, WardenMotion, weakPointParts } from '../../src/backfire/wardenMotion'
@@ -126,14 +126,17 @@ function checkRules() {
   const edgeShove = playerKnockback(point(center.x + 25, 0, center.z), center)
   assert(edgeShove && Math.abs(edgeShove.reach - 0.3) < 1e-9)
   assert.equal(playerKnockback(point(center.x + 25.4, 0, center.z), center), undefined)
-  assert.deepEqual(roundRewards(true, 3, 430_000, 4, 4), { stars: 3, coins: 4, combatMs: 430_000, hits: 4 })
-  assert.equal(awardedStars(roundRewards(true, 1.5, 430_000, 1, 0, 'hard')), 4)
-  assert.equal(roundRewards(true, 2, 410_000, 3, 4).stars, 2)
-  assert.equal(roundRewards(true, 1, 190_000, 2, 4).stars, 1)
+  assert.deepEqual(roundRewards(true, 5, 430_000, 0, 4), { stars: 3, coins: 4, combatMs: 430_000, hits: 0 })
+  for (const [mode, totals] of [
+    ['normal', [1, 1, 2, 2, 3]], ['hard', [2, 2, 4, 4, 6]], ['extreme', [3, 3, 6, 6, 9]]
+  ] as const) {
+    const rewards = [1, 2, 3, 4, 5].map(hearts => roundRewards(true, hearts, 430_000, 5 - hearts, 4, mode))
+    assert.deepEqual(rewards.map(reward => reward.stars), [1, 1, 2, 2, 3], mode)
+    assert.deepEqual(rewards.map(awardedStars), totals, mode)
+  }
   assert.deepEqual(roundRewards(false, 2, 170_000, 1, 7), { stars: 0, coins: 7, combatMs: 170_000, hits: 1 })
   assert.equal(roundRewards(true, 3, 180_000, 0, 0).coins, 0)
   assert.equal(awardedStars(roundRewards(true, 1, 180_000, 2, 0, 'hard')), 2)
-  assert.equal(awardedStars(roundRewards(true, 3, 180_000, 0, 0, 'extreme')), 9)
   assert.equal(awardedStars(roundRewards(false, 2, 180_000, 2, 5, 'extreme')), 0)
   assert.deepEqual(upgradeCosts, [10, 15, 20, 25, 30])
   assert.equal(coinRespawnSeconds, 10)
@@ -357,6 +360,7 @@ function checkBattle() {
   assert.equal(b.selecting, false)
   b.continueIntro()
   assert.equal(b.selecting, true)
+  assert.equal(b.hearts, 5)
   const introDeal = b.cards
   b.continueIntro()
   assert.equal(b.cards, introDeal)
@@ -411,7 +415,7 @@ function checkBattle() {
       { name: 'warden-armor-equip', global: true, pitch: 0.95 }
     ])
   }
-  equipNext(2, 2)
+  equipNext(2, 4)
   advance(0.1, secondCoin.at)
   assert.equal(b.coin, undefined)
   assert.deepEqual(pickups, [1, 2])
@@ -423,10 +427,10 @@ function checkBattle() {
   assert.deepEqual([b.phase, b.hp, wardenHeartHalves(b.hp), settlements], ['REFORGE_3', 40, 4, 0])
   advance(200)
   assert.deepEqual([b.phase, b.stage], ['SELECT_3', 3])
-  equipNext(3, 1)
+  equipNext(3, 3)
   assert.equal(b.hp, 40)
   advance(50)
-  assert.equal(b.hearts, 1)
+  assert.equal(b.hearts, 3)
   run.damageBoss(39, stand.chest)
   assert.deepEqual([b.phase, b.hp], ['FIGHT_3', 1])
   const finalBreakCue = cues.length
@@ -437,7 +441,7 @@ function checkBattle() {
   assert.equal(b.result?.won, true)
   assert.equal(b.result?.phase, 3)
   assert.equal(b.stage, 3)
-  assert.deepEqual(b.result?.rewards, { ...reward(1, 2, 215_000), hits: 2 })
+  assert.deepEqual(b.result?.rewards, { ...reward(2, 2, 215_000), hits: 2 })
   assert.equal(settlements, 1)
   assert.deepEqual(cues.slice(finalBreakCue).filter(cue => cue.global && cue.name.startsWith('warden-')).map(cue => cue.name),
     ['warden-break', 'warden-collapse'])
@@ -447,7 +451,7 @@ function checkBattle() {
   assert.equal(b.coin, undefined)
   assert.equal(b.collectedCoins, 0)
   assert.equal(b.hp, 100)
-  assert.equal(b.hearts, 3)
+  assert.equal(b.hearts, 5)
   assert.equal(b.stage, 1)
 
   let previousWindup = Infinity
@@ -1177,7 +1181,7 @@ function checkBattle() {
   advance(0.15)
   assert.equal(b.powerUp?.kind, 'speed')
 
-  // The actual second hit makes a repair drop in phase one on the next update.
+  // The repair appears once Normal health drops to its last heart.
   const beforeKnockback = knockbacks
   assert.equal(run.damagePlayer('rocket'), true)
   assert.equal(knockbacks, beforeKnockback + 1)
@@ -1188,8 +1192,15 @@ function checkBattle() {
   advance(1.55)
   assert.equal(b.playerRecoveryRemaining, 0)
   assert.equal(b.powerUp?.kind, 'speed')
-  assert.equal(run.damagePlayer('rocket'), true)
-  advance(0.05)
+  for (const remaining of [3, 2, 1]) {
+    assert.equal(run.damagePlayer('rocket'), true)
+    assert.equal(b.hearts, remaining)
+    advance(0.05)
+    if (remaining > 1) {
+      assert.notEqual(b.powerUp?.kind, 'heart')
+      advance(1.55)
+    }
+  }
   const heart = b.powerUp
   assert(heart?.kind === 'heart')
   assert.equal(b.hearts, 1)
@@ -1228,6 +1239,7 @@ function checkBattle() {
     b.rematch(mode)
     assert.equal(b.bossMode, mode)
     assert.equal(b.hp, maxHp)
+    assert.equal(b.hearts, 5)
     assert.equal(wardenHeartHalves(b.hp, b.maxHp), 10)
     for (const weapon of kinds) {
       run.clearAttacks()
@@ -1243,11 +1255,14 @@ function checkBattle() {
     run.clearAttacks()
     b.loadout = { player: 'flame', L: 'ice', R: 'rocket' }
     run.beginFight(1)
+    for (const remaining of [4, 3, 2]) {
+      advance(1.55)
+      assert.equal(run.damagePlayer('rocket'), true)
+      assert.equal(b.hearts, remaining)
+      advance(0.05)
+      assert.notEqual(b.powerUp?.kind, 'heart', mode + ' repair waits until the player has one heart')
+    }
     advance(1.55)
-    assert.equal(run.damagePlayer('rocket'), true)
-    assert.equal(b.hearts, 2)
-    advance(1.55)
-    assert.notEqual(b.powerUp?.kind, 'heart', mode + ' repair waits until the player has one heart')
     assert.equal(run.damagePlayer('flame'), true)
     assert.equal(b.hearts, 1)
     advance(0.05)
@@ -1287,6 +1302,43 @@ function checkBattle() {
   assert.equal(b.result?.won, false)
   assert.equal(b.result?.defeatedBy, 'flame')
   assert.deepEqual(playerHitEffects.slice(fatalFlameEffect), ['clear', 'flame'])
+}
+
+function checkAttacksBeyondFence() {
+  const ledge = arenaPoint(2, 0.1, -32.8)
+  for (const weapon of kinds) for (const ultimate of [false, true]) {
+    const player = weapon === 'ice' ? 'flame' : 'ice'
+    const other = weapon === 'rocket' ? 'tesla' : 'rocket'
+    const ranked = new RankedRun('ledge-test', newProfile(), {} as Repository, () => {})
+    const { battle, warden } = ranked as unknown as {
+      battle: Battle & { beginFight(stage: Stage): void; attackAt: number; readyByWeapon: Record<Weapon, number>;
+        wardenShots: Record<Weapon, number> }
+      warden: WardenMotion
+    }
+    ranked.tick(0.05)
+    warden.receive(weapon, other)
+    battle.loadout = { player, L: weapon, R: other }
+    battle.beginFight(1)
+    battle.attackAt = Infinity
+
+    // Feed the same movement reports used by a solo replay beyond the old 31.5 m limit.
+    for (let i = 1; i <= 80; i++) {
+      ranked.updateReportedPosition(Vector3.lerp(spawn, ledge, i / 80))
+      ranked.tick(0.05)
+    }
+    const tracked = (ranked as unknown as { player: typeof spawn }).player
+    assert(distanceXZ(tracked, ledge) < 1e-6)
+    assert(!ranked.updateObservedPosition(arenaPoint(0, 0.1, arenaRecoveryRadius + 0.1)))
+
+    battle.readyByWeapon[other] = Infinity
+    battle.wardenShots[weapon] = ultimate ? 2 : 0
+    battle.attackAt = battle.now
+    const heartsBefore = battle.hearts
+    for (let i = 0; i < 140 && battle.hearts === heartsBefore; i++) ranked.tick(0.05)
+    assert.equal(battle.hearts, heartsBefore - 1, weapon + (ultimate ? ' ultimate' : '') + ' hits on the outer ledge')
+    assert(distanceXZ(warden.basePosition, center) <= 19.7 + 1e-6)
+    if (weapon === 'ice' && ultimate) assert(battle.playerFreezeRemaining > 0)
+  }
 }
 
 async function checkGuidedFight() {
@@ -1359,7 +1411,7 @@ async function checkGuidedFight() {
     assert.equal(b.hp, b.maxHp, label + ' opening shots do not damage the boss')
     assert.equal(b.weakPoint?.part, 'torso', label)
     assert(distanceXZ(start, b.rig!.basePosition) > 0, label + ' chase')
-    assert.equal(b.hearts, 3, label)
+    assert.equal(b.hearts, 5, label)
     assert.equal(remote?.snapshot().ground.length ?? 0, 0)
     assert.equal(b.vial, undefined, label)
 
@@ -1399,7 +1451,7 @@ async function checkGuidedFight() {
     await Promise.resolve()
     assert.equal(completionCount, 1, label)
     assert.equal(b.ultimateReady, false, label)
-    assert.equal(b.hearts, 3, label)
+    assert.equal(b.hearts, 5, label)
     assert((b as unknown as { attackAt: number }).attackAt >= b.now + 1.89, label)
     advance(2)
     assert(b.hp < b.maxHp, label + ' the first ultimate damages the boss')
@@ -1602,7 +1654,7 @@ function checkReturningRankedPickups(repository: Repository) {
   ]) {
     const frames: ServerMessage[] = []
     const session = new RankedRun('returning-player-test', profile, repository, message => frames.push(message), true)
-    const run = session as unknown as { battle: Battle; nextFrame: number }
+    const run = session as unknown as { battle: Battle; nextFrame: number; movementCredit: number; player: typeof spawn }
     const { battle } = run
     for (let step = 0; step < 40; step++) session.tick(0.05)
     session.handle({ type: 'continueIntro' })
@@ -1621,7 +1673,7 @@ function checkReturningRankedPickups(repository: Repository) {
     run.nextFrame = Infinity
     frames.length = 0
     for (let step = 1; step <= 60 && !battle.collectedCoins; step++) {
-      session.updateReportedPosition(point(spawn.x, spawn.y, spawn.z + 0.5 * step))
+      session.updateReportedPosition(point(spawn.x, spawn.y, spawn.z + 0.55 * step))
       session.tick(0.05)
     }
 
@@ -1630,6 +1682,12 @@ function checkReturningRankedPickups(repository: Repository) {
     assert(frames.some(message => message.type === 'snapshot' &&
       message.frame.collectedCoins === 1 && (message.frame.speedBoostRemaining ?? 0) > 0),
     'ranked pickups publish immediately')
+
+    run.movementCredit = 0
+    session.tick(0.05)
+    const boostedStep = point(run.player.x + 0.88, run.player.y, run.player.z)
+    session.updateReportedPosition(boostedStep)
+    assert(distanceXZ(run.player, boostedStep) < 1e-6, 'ranked movement accepts 17.6 m/s boosted sprint')
   }
 }
 
@@ -1716,7 +1774,7 @@ async function checkDatabase() {
     session.handle({ type: 'equip', slot: -1 })
     session.handle({ type: 'position', at: arenaPoint(0, 200, 0) })
     session.tick(.05)
-    assert(frames.some(item => item.type === 'snapshot' && item.frame.hearts === 3 && item.frame.hp === 100 &&
+    assert(frames.some(item => item.type === 'snapshot' && item.frame.hearts === 5 && item.frame.hp === 100 &&
       item.frame.bossMode === 'normal'))
     // Ranked inputs must also be rejected at the server while the freeze is active.
     const frozenRun = session as unknown as {
@@ -1755,10 +1813,10 @@ async function checkDatabase() {
     session.handle({ type: 'target', camera: spawn, at: step, fire: true })
     session.handle({ type: 'dodge' })
     assert(!frozenRun.pendingShot && !frozenRun.dodgePending)
-    frozenRun.battle.now += 2
-    assert.equal(frozenRun.battle.damagePlayer('flame'), true)
-    frozenRun.battle.now += 2
-    assert.equal(frozenRun.battle.damagePlayer('tesla'), true)
+    for (const weapon of ['flame', 'ice', 'rocket', 'tesla'] as const) {
+      frozenRun.battle.now += 2
+      assert.equal(frozenRun.battle.damagePlayer(weapon), true)
+    }
     assert.equal(frozenRun.snapshot().result?.defeatedBy, 'tesla')
 
     const modeSession = new RankedRun(two, await repository.player(two, 'Two'), repository, () => {})
@@ -1766,6 +1824,10 @@ async function checkDatabase() {
     const modeRun = modeSession as unknown as { battle: { phase: string; finalOverlay: boolean }; snapshot(): Snapshot }
     modeSession.handle({ type: 'rematch', bossMode: 'extreme' })
     assert.equal(modeRun.snapshot().hp, 100)
+    for (let i = 0; i < 40; i++) modeSession.tick(0.05)
+    modeSession.handle({ type: 'continueIntro', bossMode: 'hard' })
+    assert.equal(modeRun.snapshot().phase, 'SELECT_1')
+    assert.equal(modeRun.snapshot().hearts, 5)
     modeRun.battle.phase = 'RESULT'
     modeRun.battle.finalOverlay = true
     modeSession.handle({ type: 'rematch', bossMode: 'invalid' } as unknown as ClientMessage)
@@ -1776,10 +1838,11 @@ async function checkDatabase() {
       modeSession.handle({ type: 'rematch', bossMode })
       assert.equal(modeRun.snapshot().bossMode, bossMode)
       assert.equal(modeRun.snapshot().hp, hp)
+      assert.equal(modeRun.snapshot().hearts, 5)
     }
     const extremePlayer = wallet(31), extremeRound = randomUUID()
     await repository.player(extremePlayer, 'Extreme')
-    const extremeReward = roundRewards(true, 3, 180_000, 0, 2, 'extreme')
+    const extremeReward = roundRewards(true, 5, 180_000, 0, 2, 'extreme')
     await Promise.all([repository.settle(extremePlayer, extremeRound, extremeReward),
       repository.settle(extremePlayer, extremeRound, extremeReward)])
     assert.deepEqual(await repository.player(extremePlayer, 'Extreme'), { ...newProfile(), stars: 9, coins: 2 })
@@ -1819,7 +1882,7 @@ async function checkTransport(repository: Repository, peerRepository: Repository
       await repository.player(first.wallet, 'First realm player')
       await peerRepository.player(second.wallet, 'Second realm player')
       await repository.settle(first.wallet, randomUUID(), reward(2, 7))
-      await peerRepository.settle(second.wallet, randomUUID(), roundRewards(true, 3, 200_000, 0, 7, 'hard'))
+      await peerRepository.settle(second.wallet, randomUUID(), roundRewards(true, 5, 200_000, 0, 7, 'hard'))
 
       const [firstBoard, secondBoard] = await Promise.all([
         readRankedBoard(service.port, first.headers, 2),
@@ -1871,6 +1934,7 @@ async function readRankedBoard(port: number, headers: Record<string, string>, st
 async function main() {
   checkRules()
   checkBattle()
+  checkAttacksBeyondFence()
   await checkGuidedFight()
   checkSoloReplay()
   await checkNativeLeaderboardNames()

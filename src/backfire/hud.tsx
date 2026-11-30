@@ -394,6 +394,68 @@ function roundTitle(game: Encounter, w: number, h: number, s: number) {
   return <RoundTitle game={game} flightAt={flight.when} w={w} h={h} s={s} />
 }
 
+const roundBadgeRim = Color4.fromHexString('#9D6431')
+const roundBadgeShadow = Color4.create(0.09, 0.055, 0.04, 0.93)
+const roundBadgeHighlight = Color4.fromHexString('#FFE5A1')
+const roundBadgeFace = Color4.fromHexString('#572B10')
+const roundBadgeCheckInk = Color4.create(0.21, 0.095, 0.03, 1)
+const roundCheckColumns = [2, 3, 4, 3, 2, 1, 0] as const
+
+function RoundBadgeCheck({ time, size }: { time: number; size: number }) {
+  const [landedAt] = ReactEcs.useState(time)
+  const progress = clamp01((time - landedAt) / 0.28)
+  const unit = size * (0.09 + 0.018 * Math.sin(Math.PI * progress))
+  const x = (size - roundCheckColumns.length * unit) / 2
+  const y = (size - 5.6 * unit) / 2
+  return <UiEntity uiTransform={{ ...absolute(0, 0, size, size), opacity: clamp01(progress * 4) }}>
+    {roundCheckColumns.map((offset, column) =>
+      <UiEntity key={column} uiTransform={absolute(x + column * unit, y + offset * unit, unit, 1.6 * unit)}
+        uiBackground={{ color: roundBadgeCheckInk }} />)}
+  </UiEntity>
+}
+
+function roundBadges(game: Encounter, w: number, s: number, pixelScale: number) {
+  if (game.progress.starting || game.progress.menu || game.phase === 'INTRO' || game.phase === 'READY') return null
+
+  const completed = game.showResult && game.result?.won ? 3 : game.stage - 1
+  const size = 48 * s, slot = 88 * s, gap = 18 * s
+  const width = 3 * slot + 2 * gap
+  const inset = (slot - size) / 2
+  const safeTop = isMobile() ? (UiCanvasInformation.getOrNull(engine.RootEntity)?.screenInsetArea?.top ?? 0) / pixelScale : 0
+  const pulse = 0.5 + 0.5 * Math.sin(game.uiTime * 5)
+  const dotSize = (0.57 + 0.04 * pulse) * size
+  const disc = (left: number, top: number, diameter: number, color: Color4) =>
+    <UiEntity uiTransform={{ ...absolute(left, top, diameter, diameter), borderRadius: diameter / 2 }}
+      uiBackground={{ color }} />
+
+  return <UiEntity key="round-badges" uiTransform={absolute((w - width) / 2, safeTop + 24 * s, width, 80 * s)}>
+    {rect(slot / 2, size / 2 + 2 * s, width - slot, 4 * s, roundBadgeShadow)}
+    {rect(slot / 2, size / 2, width - slot, 2 * s, roundBadgeRim)}
+    {([0, 1, 2] as const).map(i => {
+      const cleared = i < completed
+      const active = i === completed
+      const lit = active || cleared
+      return <UiEntity key={i} uiTransform={absolute(i * (slot + gap), 0, slot, 80 * s)}>
+        <UiEntity uiTransform={absolute(inset, 0, size, size)}>
+          {disc(2 * s, 3 * s, size, roundBadgeShadow)}
+          {disc(0, 0, size, lit ? roundBadgeHighlight : roundBadgeRim)}
+          {disc(2 * s, 2 * s, size - 4 * s, lit ? gold : roundBadgeFace)}
+          {disc(5 * s, 5 * s, size - 10 * s, cleared ? gold : roundBadgeShadow)}
+          {/* No parent borders: every layer and the symbol share the same exact center. */}
+          {cleared ? <RoundBadgeCheck time={game.uiTime} size={size} /> : active ?
+            disc((size - dotSize) / 2, (size - dotSize) / 2, dotSize, gold) :
+            shadowedText(String(i + 1), 0, 0, size, size, 22 * s, roundBadgeRim)}
+        </UiEntity>
+        <UiEntity uiTransform={absolute(0, size + 6 * s, slot, 24 * s)}>
+          {slantedButtonFace(slot, 24 * s, { left: 0.35, right: 0.35 }, active ? 'gold' : 'bronze', undefined, lit)}
+          {shadowedText('ROUND ' + (i + 1), 0, 0, slot, 24 * s, 13 * s,
+            lit ? roundTitleColor : roundBadgeRim)}
+        </UiEntity>
+      </UiEntity>
+    })}
+  </UiEntity>
+}
+
 const progressionTexture = { src: hudImages.progression, wrapMode: 'clamp', filterMode: 'bi-linear' } as const
 const actionButtonPlate = { texture: progressionTexture, textureMode: 'stretch', uvs: atlas(0, 125, 240, 54), color: white } as const
 const iconTextures = {
@@ -1389,7 +1451,7 @@ const tutorialBanners = {
   ultimate: 'FIRE AN ULTIMATE'
 }
 const mobileTutorialBanners = {
-  weakPoint: 'TAP E WHEN THE RETICLE LOCKS ON',
+  weakPoint: 'Tap E to Attack',
   vial: tutorialBanners.vial,
   ultimate: 'TAP E TO FIRE YOUR ULTIMATE'
 }
@@ -1765,6 +1827,7 @@ export function setupEncounterHud(game: Encounter) {
       {blowingDust(w, h, game.uiTime, game.stage)}
       {showLearn ? learnPanel(game, w, h, scale) : encounterHud(game, w, h, scale, pixelScale)}
       {showLearn ? null : roundTitle(game, w, h, scale)}
+      {showLearn ? null : roundBadges(game, w, scale, pixelScale)}
       {showCorners ? currencyHud(game, w, h, scale) : null}
       {showTrophy ? trophy(game, w, h, scale) : null}
       {showCorners ? learnButton(game, w, h, scale, showTrophy) : null}

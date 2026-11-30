@@ -2,7 +2,7 @@ import { mobileModel } from './mobileModels'
 import { AvatarMask } from '@dcl/ecs'
 import {
   AvatarAnchorPointType, AvatarAttach, AvatarEmoteCommand, ColliderLayer, EmoteState, engine, Entity,
-  GltfContainer, Name, Transform, VisibilityComponent
+  GltfContainer, Name, timers, Transform, VisibilityComponent
 } from '@dcl/sdk/ecs'
 import { Quaternion, Vector3 } from '@dcl/sdk/math'
 import { isMobile } from '@dcl/sdk/platform'
@@ -67,7 +67,7 @@ let equippedWeapon: PlayerWeapon | undefined
 let requestedPose: WeaponPose | undefined
 let armPose = false
 let poseRequest = 0
-let defeatCommand = Promise.resolve()
+let emoteCommand = Promise.resolve()
 let activeDefeat: PlayerDefeatPlayback | undefined
 let observingDefeat = false
 let defeatAnchors: { head: Entity; foot: Entity } | undefined
@@ -82,7 +82,7 @@ export type PlayerDefeatPlayback = {
 export function preparePlayerDefeat() {
   if (observingDefeat) return
   observingDefeat = true
-  if (isMobile()) playerIsDown()
+  playerIsDown()
   void Promise.resolve().then(() => getSceneInformation({})).then(({ content }) => {
     for (const { file, hash } of content) {
       if (file.startsWith('assets/animations/player-defeats/')) defeatHashes.set(file, hash)
@@ -125,28 +125,40 @@ export function playerIsDown(): boolean | undefined {
   if (length > 0.45) return Math.abs(body.y) / length < 0.35
 }
 
+async function waitForEmote<T>(request: Promise<T>, timeoutMs: number): Promise<T> {
+  let timeout: ReturnType<typeof timers.setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = timers.setTimeout(() => reject(new Error('Avatar emote request timed out')), timeoutMs)
+  })
+  try {
+    return await Promise.race([request, deadline])
+  } finally {
+    if (timeout !== undefined) timers.clearTimeout(timeout)
+  }
+}
+
+async function stopPlayerEmote() {
+  if (typeof stopEmote === 'function') await waitForEmote(stopEmote({}), 800)
+}
+
 function playWeaponPose(pose: WeaponPose) {
   if (!equippedWeapon || activeDefeat) return
   requestedPose = pose
   const request = ++poseRequest
   const src = weaponEmote(equippedWeapon, pose)
-  const play = async () => {
-    if (isMobile() && request !== poseRequest) return
+  emoteCommand = emoteCommand.then(async () => {
+    if (request !== poseRequest || activeDefeat) return
     try {
-      const result = await triggerSceneEmote({
+      const result = await waitForEmote(triggerSceneEmote({
         src,
         loop: pose === 'ready' || pose === 'move',
         mask: AvatarMask.AM_UPPER_BODY
-      })
+      }), 1800)
       if (request === poseRequest && result?.success) armPose = true
-      else if (!isMobile() && !equippedWeapon && !activeDefeat && result?.success) void stopEmote({})
     } catch (error) {
       console.error('Could not play player weapon animation', error)
     }
-  }
-  // Keep mobile weapon requests from arriving after the full-body defeat.
-  if (isMobile()) defeatCommand = defeatCommand.then(play)
-  else void play()
+  })
 }
 
 export function playPlayerWeaponRecoil() {
@@ -164,48 +176,43 @@ export function playPlayerKnockdown() {
   const request = ++poseRequest
   requestedPose = undefined
   armPose = false
-  const play = async () => {
-    if (isMobile() && request !== poseRequest) return
+  emoteCommand = emoteCommand.then(async () => {
+    if (request !== poseRequest || activeDefeat) return
     try {
-      if (typeof stopEmote === 'function') await stopEmote({})
-      if (request === poseRequest) await triggerSceneEmote({ src: knockdownEmote, loop: false })
+      await stopPlayerEmote()
+      if (request === poseRequest && !activeDefeat) {
+        await waitForEmote(triggerSceneEmote({ src: knockdownEmote, loop: false }), 1800)
+      }
     } catch (error) {
       console.error('Could not play player knockdown', error)
     }
-  }
-  if (isMobile()) defeatCommand = defeatCommand.then(play)
-  else void play()
+  })
 }
 
 export function playPlayerDefeat(weapon: PlayerWeapon, level: number, hold = false): PlayerDefeatPlayback {
   preparePlayerDefeat()
   const playback: PlayerDefeatPlayback = { src: defeatEmote(weapon, level, hold), loop: hold, state: 'loading' }
-  const clearPreviousPose = !hold && (!isMobile() || !activeDefeat)
+  const clearPreviousPose = !activeDefeat
   activeDefeat = playback
   poseRequest++
   requestedPose = undefined
   armPose = false
 
-  // A slow fall request must finish before Explorer can receive the looping ground pose.
-  defeatCommand = defeatCommand.then(async () => {
+  // Serialize full-body emotes, holstering and weapon poses so a late stop cannot cancel the fall.
+  emoteCommand = emoteCommand.then(async () => {
     if (activeDefeat !== playback) return
     try {
-      if (clearPreviousPose && typeof stopEmote === 'function') {
-        await stopEmote({}).catch(error => console.error('Could not clear pose before player defeat', error))
+      if (clearPreviousPose) {
+        await stopPlayerEmote().catch(error => console.error('Could not clear pose before player defeat', error))
         if (activeDefeat !== playback) return
       }
+      // The RPC resolves after the asset loads. A local timeout cannot cancel that load:
+      // marking it failed and retrying would leave multiple full-body requests in flight.
       const result = await triggerSceneEmote({ src: playback.src, loop: playback.loop })
-      // Godot can dispatch the emote without returning a payload. Confirm its start
-      // through the lifecycle event or the avatar's pose after an accepted request.
-      const accepted = result?.success ?? isMobile()
-      if (activeDefeat === playback) {
-        if (playback.state === 'loading') playback.state = accepted ? 'queued' : 'failed'
-      } else if (accepted && !activeDefeat) {
-        // A rematch can start while the client is still loading the old clip.
-        if (equippedWeapon) {
-          requestedPose = undefined
-          readyPlayerWeapon()
-        } else if (typeof stopEmote === 'function') await stopEmote({})
+      // A dispatched RPC is still waiting for playback. Lifecycle events or the tracked pose confirm it.
+      const accepted = typeof result === 'boolean' ? result : result?.success ?? isMobile()
+      if (activeDefeat === playback && playback.state === 'loading') {
+        playback.state = accepted ? 'queued' : 'failed'
       }
     } catch (error) {
       if (activeDefeat === playback && playback.state === 'loading') playback.state = 'failed'
@@ -219,13 +226,9 @@ export function clearPlayerDefeat() {
   if (!activeDefeat) return
   activeDefeat = undefined
   poseRequest++
-  if (isMobile()) {
-    defeatCommand = defeatCommand.then(async () => {
-      if (!activeDefeat && typeof stopEmote === 'function') await stopEmote({})
-    }).catch(error => console.error('Could not clear player defeat', error))
-    return
-  }
-  if (typeof stopEmote === 'function') void stopEmote({})
+  emoteCommand = emoteCommand.then(async () => {
+    if (!activeDefeat) await stopPlayerEmote()
+  }).catch(error => console.error('Could not clear player defeat', error))
 }
 
 // Call from the player's loadout selection when the chosen weapon is confirmed.
@@ -273,8 +276,8 @@ export function clearPlayerWeapon() {
     armPose = false
     if (!activeDefeat) {
       const request = ++poseRequest
-      defeatCommand = defeatCommand.then(async () => {
-        if (request === poseRequest && typeof stopEmote === 'function') await stopEmote({})
+      emoteCommand = emoteCommand.then(async () => {
+        if (request === poseRequest && !activeDefeat) await stopPlayerEmote()
       }).catch(error => console.error('Could not clear player weapon pose', error))
     }
   }

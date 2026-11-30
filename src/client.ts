@@ -1,6 +1,6 @@
 import {
   AvatarModifierArea, AvatarModifierType, engine, GltfContainer, GltfNodeModifiers, InputAction, LightSource,
-  PlayerIdentityData, TouchScreenControls, Transform, VirtualCamera
+  PlayerIdentityData, TouchScreenControls, Transform, VirtualCamera, type Entity
 } from '@dcl/sdk/ecs'
 import { getPlatform, isMobile } from '@dcl/sdk/platform'
 import { setupMobileArena, updateMobileControls } from './mobileArena'
@@ -38,23 +38,28 @@ function setupArenaLighting() {
 }
 
 function setupSoloAvatarVisibility() {
-  function hideOtherAvatars() {
+  const size = point(sceneBounds.maxX - sceneBounds.minX, 256, sceneBounds.maxZ - sceneBounds.minZ)
+  let area: Entity | undefined
+  let refreshIn = 0
+
+  // Use one zone. Leaving any overlapping modifier area can restore the avatar's visibility.
+  engine.addSystem(dt => {
+    refreshIn -= dt
+    if (refreshIn > 0) return
     const localAddress = PlayerIdentityData.getOrNull(engine.PlayerEntity)?.address
     if (!localAddress) return
-
-    // Cover the full parcel layout and keep the local avatar visible.
-    const sceneArea = engine.addEntity()
-    const size = point(sceneBounds.maxX - sceneBounds.minX, 256, sceneBounds.maxZ - sceneBounds.minZ)
-    Transform.create(sceneArea, { position: point(center.x, 126, center.z), scale: size })
-    AvatarModifierArea.create(sceneArea, {
+    if (area === undefined) {
+      area = engine.addEntity()
+      Transform.create(area, { position: point(center.x, size.y / 2, center.z), scale: size })
+    }
+    // Reapply for avatars whose profile was still loading when they entered the zone.
+    AvatarModifierArea.createOrReplace(area, {
       area: size,
-      excludeIds: [localAddress],
+      excludeIds: [localAddress.toLowerCase()],
       modifiers: [AvatarModifierType.AMT_HIDE_AVATARS]
     })
-    engine.removeSystem(hideOtherAvatars)
-  }
-
-  engine.addSystem(hideOtherAvatars, 0, 'BACKFIRE solo avatar visibility')
+    refreshIn = 1
+  }, 0, 'BACKFIRE solo avatar visibility')
 }
 
 export function startClient() {
@@ -79,15 +84,6 @@ function startArena() {
 
   setupArenaLighting()
   if (isMobile()) setupMobileArena()
-
-  const nametagArea = engine.addEntity()
-  const dimensions = point(60, 12, 60)
-  Transform.create(nametagArea, { position: point(center.x, center.y + dimensions.y / 2, center.z), scale: dimensions })
-  AvatarModifierArea.create(nametagArea, {
-    area: dimensions,
-    excludeIds: [],
-    modifiers: [AvatarModifierType.AMT_HIDE_NAMETAGS]
-  })
 
   const arenaCamera = engine.getEntityOrNullByName('Player Camera') ?? engine.addEntity()
   if (!VirtualCamera.has(arenaCamera)) {

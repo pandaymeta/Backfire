@@ -38,7 +38,8 @@ export function cardDealTiming(slot: number) {
 
 export const cryoFreezeSeconds = 2
 export const playerKnockdownSeconds = 26 / 30
-export const playerRunSpeed = 10
+export const playerJogSpeed = 9
+export const playerRunSpeed = 11
 export const playerDash = { impulse: 12, cooldown: 1.2, movementCredit: 3.8, creditWindow: 0.32 } as const
 
 export const weapons = {
@@ -67,6 +68,7 @@ export function assign(cards: readonly Weapon[], slot: number) {
 export const point = (x: number, y: number, z: number): Point => ({ x, y, z })
 // Matches the flat stone mesh and the lowered circle collider in the arena.
 export const arenaFloorY = 84.5
+export const arenaRecoveryRadius = 33.5
 export const center = point(
   (sceneBounds.minX + sceneBounds.maxX) / 2, 85, (sceneBounds.minZ + sceneBounds.maxZ) / 2
 )
@@ -162,7 +164,7 @@ export function raySphere(origin: Point, direction: Point, center: Point, radius
   return near >= 0 ? near : Infinity
 }
 
-export const playerHeartCount = 3
+export const playerHeartCount = 5
 export const wardenHeartCount = 5
 const wardenHpPerHeart = 20
 export const wardenMaxHp = wardenHeartCount * wardenHpPerHeart

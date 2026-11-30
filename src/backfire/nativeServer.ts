@@ -2,6 +2,7 @@ import { AvatarBase, engine, PlayerIdentityData, Transform, type Entity } from '
 import { Storage, type GetValuesResult } from '@dcl/sdk/server'
 import { backfireRoom, sendNativeUpdate } from './nativeMessages'
 import { NativeSoloAttempts } from './nativeSolo'
+import { playerDisplayName } from './playerName'
 import { createProfileNameLookup } from './profileNames'
 import { RankedRun } from './rankedRun'
 import { NativeRankedStore, tutorialKey, uniqueSaveId } from './rankedStore'
@@ -65,7 +66,8 @@ export function startNativeServer() {
     loading.add(wallet)
     try {
       const avatar = entity === undefined ? undefined : AvatarBase.getOrNull(entity)
-      const profile = await store.load(wallet, avatar?.name)
+      const guest = entity !== undefined && PlayerIdentityData.getOrNull(entity)?.isGuest
+      const profile = await store.load(wallet, playerDisplayName(avatar?.name) ?? (guest ? 'Guest' : undefined))
       if (!prepare && !players.has(wallet)) {
         store.release(wallet)
         return
@@ -180,7 +182,7 @@ export function startNativeServer() {
     players.clear()
     for (const [entity, identity] of engine.getEntitiesWith(PlayerIdentityData)) {
       const wallet = identity.address.toLowerCase()
-      if (!identity.isGuest && walletAddress.test(wallet)) players.set(wallet, entity)
+      if (walletAddress.test(wallet)) players.set(wallet, entity)
     }
     const now = Date.now()
     for (const [wallet, session] of sessions) {

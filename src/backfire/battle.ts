@@ -4,7 +4,7 @@ import type { FX, FieldSprite } from './fx'
 import { basicFields, Field } from './patterns'
 import {
   aimGuideVisible, assign, bossHpByMode, type BossMode, center, clamp01, contains, cryoFreezeSeconds, distanceXZ, draw, flameBurnSeconds, flameHitFlareSeconds, flameTickCount, flameTickInterval,
-  ground, isFight, isSelection, Phase, phaseStage, playerDash, playerHeartCount, playerKnockback, playerKnockdownSeconds, point, Point, raySphere, Side, spawn, Stage, wardenMaxHp, wardenPhaseFloor, WardenTravel, wardenTravel, Weapon, weapons, withinArena
+  ground, isFight, isSelection, Phase, phaseStage, playerDash, playerHeartCount, playerKnockback, playerKnockdownSeconds, point, Point, raySphere, Side, spawn, Stage, wardenMaxHp, wardenPhaseFloor, WardenTravel, wardenTravel, Weapon, weapons
 } from './rules'
 import { MissileFlight, missilePoint, salvoContact, salvoDuration, salvoInterval, salvoLanes, salvoTargets } from './rockets'
 import { redBodyPulse, WardenMotion, weakPointParts, type HitPulseTint, type WeakPointPart } from './wardenMotion'
@@ -1071,7 +1071,7 @@ export class Battle {
       return
     }
     const pos = warden.basePosition
-    const target = withinArena(this.player, 24.1)
+    const target = this.player
     const distance = distanceXZ(pos, target)
     if (this.tutorialStep) {
       if (this.tutorialStep !== 'opening') {

@@ -1,4 +1,4 @@
-import { Point, Shape, Weapon, center, distanceXZ, flameTickCount, flameTickInterval, ground, point, wardenVoltStrikeSeconds, weapons, withinArena } from './rules'
+import { Point, Shape, Weapon, arenaRecoveryRadius, center, distanceXZ, flameTickCount, flameTickInterval, ground, point, wardenVoltStrikeSeconds, weapons, withinArena } from './rules'
 
 import { salvoInterval, salvoLanes } from './rockets'
 
@@ -16,8 +16,9 @@ function extendLane(from: Point, target: Point, overrun: number) {
   const x = target.x - center.x
   const z = target.z - center.z
   const outward = x * dx + z * dz
-  // Clip along the firing direction so the lane stays pointed through the target.
-  const edge = Math.sqrt(Math.max(0, outward ** 2 + warningFloorRadius ** 2 - x ** 2 - z ** 2)) - outward
+  // Keep lanes on the arena floor or the outer ledge, depending on where the cast was aimed.
+  const limit = distanceXZ(target, center) <= warningFloorRadius ? warningFloorRadius : arenaRecoveryRadius + 0.5
+  const edge = Math.sqrt(Math.max(0, outward ** 2 + limit ** 2 - x ** 2 - z ** 2)) - outward
   const along = Math.max(0, Math.min(overrun, edge))
   return ground(point(target.x + dx * along, target.y, target.z + dz * along))
 }
@@ -30,9 +31,10 @@ const rocketStagger = (salvoLanes.length - 1) * salvoInterval
 const field = (shape: Shape, type: Weapon, delay = 0, duration = 0.3, warningTail: number | null = 0): Field =>
   ({ shape, type, delay, duration, warningTail })
 
-function rocketField(target: Point, radius: number, delay: number): Field {
-  // Keep the entire landing area on the floor when the target is near the fence.
-  return field(disk(withinArena(target, warningFloorRadius - radius), radius), 'rocket', delay)
+function impactDisk(target: Point, radius: number): Shape {
+  // Keep in-ring impacts on the floor. A shot at the ledge lands where the player stood.
+  const at = distanceXZ(center, target) <= warningFloorRadius ? withinArena(target, warningFloorRadius - radius) : target
+  return disk(at, radius)
 }
 
 function rocketVolley(target: Point, random: () => number): Field[] {
@@ -58,9 +60,8 @@ function rocketVolley(target: Point, random: () => number): Field[] {
 }
 
 export function basicFields(
-  weapon: Weapon, origin: Point, p: Point, reach: number = weapons[weapon].reach, ultimate = false, random = Math.random
+  weapon: Weapon, origin: Point, target: Point, reach: number = weapons[weapon].reach, ultimate = false, random = Math.random
 ): Field[] {
-  const target = withinArena(p, warningFloorRadius)
   switch (weapon) {
     case 'flame': {
       // The locked target sets the heading. Each attack uses the same footprint at its weapon level.
@@ -74,16 +75,17 @@ export function basicFields(
     }
     case 'ice': {
       const radius = wardenRocketRadius * (ultimate ? Math.SQRT2 : 1)
-      const at = withinArena(target, warningFloorRadius - radius)
+      const shape = impactDisk(target, radius)
       const flight = 0.13
       const impact = 0.28
       return [
-        { ...field(disk(at, radius), 'ice', flight, impact), freezing: ultimate },
-        field(disk(at, radius), 'ice', flight + impact, 1.42, null)
+        { ...field(shape, 'ice', flight, impact), freezing: ultimate },
+        field(shape, 'ice', flight + impact, 1.42, null)
       ]
     }
     case 'rocket':
-      return ultimate ? rocketVolley(target, random) : [rocketField(target, wardenRocketRadius, wardenRocketFlightSeconds)]
+      return ultimate ? rocketVolley(target, random) :
+        [field(impactDisk(target, wardenRocketRadius), 'rocket', wardenRocketFlightSeconds)]
     case 'tesla': {
       const end = extendLane(origin, target, ultimate ? 8 : 5)
       const width = ultimate ? 6 : 4

@@ -3,7 +3,7 @@ import { Battle, BattleEffects } from './battle'
 import type { Hover } from './aim'
 import type { FieldSprite } from './fx'
 import { hasCompletedTutorial, speedBoostScale, type Profile, type Rewards } from './progression'
-import { arenaFloorY, center, distanceXZ, isBossMode, kinds, playerDash, playerRunSpeed, point, Point, raySphere, spawn, type BossMode } from './rules'
+import { arenaFloorY, arenaRecoveryRadius, center, distanceXZ, isBossMode, kinds, playerDash, playerRunSpeed, point, Point, raySphere, spawn, type BossMode } from './rules'
 import type { ClientMessage, Effect, GroundEffect, ServerMessage, Snapshot } from './wire'
 import { WardenMotion } from './wardenMotion'
 import type { RankedProgressStore } from './rankedStore'
@@ -256,7 +256,7 @@ export class RankedRun {
 
   private canAcceptPosition(next: Point) {
     return validPoint(next) && !this.modal && this.battle.playerFreezeRemaining === 0 &&
-      next.y >= arenaFloorY - 0.05 && next.y <= center.y + 3.4 && distanceXZ(next, center) <= 31.5
+      next.y >= arenaFloorY - 0.05 && next.y <= center.y + 3.4 && distanceXZ(next, center) <= arenaRecoveryRadius
   }
 
   private move(next: Point, reconcile = false) {

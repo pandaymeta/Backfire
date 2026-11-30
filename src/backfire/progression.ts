@@ -1,4 +1,4 @@
-import { arenaFloorY, center, flameTickCount, kinds, playerHeartCount, point, type BossMode, Weapon, weapons } from './rules'
+import { arenaFloorY, center, flameTickCount, kinds, point, type BossMode, Weapon, weapons } from './rules'
 
 export type Levels = Record<Weapon, number>
 export const bossStarMultipliers = { normal: 1, hard: 2, extreme: 3 } as const satisfies Record<BossMode, number>
@@ -77,9 +77,11 @@ export function awardedStars(reward: Rewards) {
   return reward.stars * (reward.starMultiplier ?? 1)
 }
 
+export const maxRoundStars = 3
+
 export function roundRewards(won: boolean, heartsRemaining: number, combatMs: number, hits: number, coins: number,
   mode: BossMode = 'normal'): Rewards {
-  const stars = won ? Math.min(playerHeartCount, Math.max(0, Math.ceil(heartsRemaining))) : 0
+  const stars = won ? Math.min(maxRoundStars, Math.max(0, Math.ceil(heartsRemaining / 2))) : 0
   const starMultiplier = bossStarMultipliers[mode]
   return won && starMultiplier > 1 ? { coins, stars, starMultiplier, combatMs, hits } : { coins, stars, combatMs, hits }
 }
@@ -88,7 +90,7 @@ export type PowerUpKind = 'heart' | 'speed'
 export type PowerUpPickup = { kind: PowerUpKind; at: ReturnType<typeof point> }
 
 export const speedBoostSeconds = 10
-export const speedBoostScale = 1.5
+export const speedBoostScale = 1.6
 export const speedRespawnSeconds = 20
 
 export type CoinPickup = { id: number; at: ReturnType<typeof point> }

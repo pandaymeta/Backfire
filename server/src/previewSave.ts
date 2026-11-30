@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage } from 'node:http'
 import { resolve } from 'node:path'
-import { kinds, playerHeartCount } from '../../src/backfire/rules'
-import { bossStarMultipliers, type PracticeAction, type PracticeProfile, type Rewards } from '../../src/backfire/progression'
+import { kinds } from '../../src/backfire/rules'
+import { bossStarMultipliers, maxRoundStars, type PracticeAction, type PracticeProfile, type Rewards } from '../../src/backfire/progression'
 import { Repository, type Database } from './repository'
 
 type PreviewDatabase = Database & { exec(sql: string): Promise<unknown>; close(): Promise<void> }
@@ -73,7 +73,7 @@ export async function startPreviewSave(dataDir: string, port = 8741) {
             const { roundId } = input
             const r: Rewards | undefined = input.reward
             if (typeof roundId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(roundId) ||
-              !r || !validStat(r.coins) || !validStat(r.stars, playerHeartCount) ||
+              !r || !validStat(r.coins) || !validStat(r.stars, maxRoundStars) ||
               (r.starMultiplier !== undefined && !Object.values(bossStarMultipliers).includes(r.starMultiplier)) ||
               !validStat(r.combatMs) || !validStat(r.hits)) return reply(400, { error: 'Invalid round reward' })
             const profile = await profileStore.settle(player, roundId, r)

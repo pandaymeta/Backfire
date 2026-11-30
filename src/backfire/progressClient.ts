@@ -89,10 +89,11 @@ export class Progression {
           try { await this.requestPractice({ type: 'load' }) } catch { this.practiceRound = undefined }
         }
         if (!this.starting) return
-        if (this.practiceRound || !identity?.hasConnectedWeb3) {
+        if (this.practiceRound) {
           this.starting = false
           return
         }
+        // Ranked saves use the scene room sender, including for guests without a connected wallet.
         this.awaitingNative = true
         this.requestTicket()
         this.updateConnection()
