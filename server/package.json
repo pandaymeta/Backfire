@@ -11,10 +11,13 @@
     "start:preview-save": "npm run build:preview-save && node dist/preview-save.cjs",
     "elevenlabs:check": "node --env-file=.env.local scripts/check-elevenlabs.cjs",
     "test": "node scripts/test.cjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:mint": "esbuild src/mintRelay.ts --bundle --platform=node --target=node22 --tsconfig-raw={} --format=cjs --external:pg --external:ethers --outfile=dist/mint-relay.cjs",
+    "start:mint": "node dist/mint-relay.cjs"
   },
   "dependencies": {
     "@dcl/crypto": "3.9.0",
+    "ethers": "6.17.0",
     "pg": "8.23.1",
     "ws": "8.23.0"
   },
@@ -26,5 +29,10 @@
     "@types/ws": "^8.5.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.8.0"
+  },
+  "overrides": {
+    "ethers": {
+      "ws": "8.23.0"
+    }
   }
 }

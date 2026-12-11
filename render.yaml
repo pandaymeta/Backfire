@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: backfire-mint-relay
+    runtime: node
+    plan: 0.5c-512mb
+    region: oregon
+    autoDeployTrigger: 'off'
+    buildCommand: npm --prefix server ci --include=dev && npm --prefix server run build:mint
+    startCommand: npm --prefix server run start:mint
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: backfire-mint-db
+          property: connectionString
+      - key: BACKFIRE_POLYGON_RPC
+        sync: false
+      - key: BACKFIRE_MINTER_KEY
+        sync: false
+      - key: BACKFIRE_MINT_TOKEN
+        generateValue: true
+
+databases:
+  - name: backfire-mint-db
+    plan: 0.1c-256mb
+    diskSizeGB: 1
+    region: oregon
+    ipAllowList: []
